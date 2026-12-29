@@ -1,0 +1,222 @@
+package com.ben.jarvis;
+
+import android.Manifest;
+import android.app.SearchManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.database.Cursor;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.os.BatteryManager;
+import android.provider.AlarmClock;
+import android.provider.ContactsContract;
+import android.provider.DocumentsContract;
+
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Built-in voice commands. No internet or AI key is needed for these. */
+class Commands {
+    private final MainActivity app;
+    private final SharedPreferences store;
+    private String waitingForFolder, waitingForContacts;
+
+    Commands(MainActivity app) {
+        this.app = app;
+        store = app.getSharedPreferences("jarvis", Context.MODE_PRIVATE);
+    }
+
+    private static Matcher match(String regex, String text) {
+        Matcher m = Pattern.compile(regex, Pattern.CASE_INSENSITIVE).matcher(text);
+        return m.matches() ? m : null;
+    }
+
+    private static String plain(String text) {
+        return text.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+    }
+
+    String run(String said) {
+        String c = said.trim().replaceAll("[.?!]+$", "")
+                .replaceFirst("(?i)^(please |can you |could you )+", "").replaceFirst("(?i) please$", "");
+        Matcher m;
+        try {
+            if ((m = match("(?:create|make|add) (?:a |an )?(?:new )?folder(?: called| named)? (.+)", c)) != null)
+                return create(c, m.group(1), null);
+            if ((m = match("(?:create|make|write) (?:a |an )?(?:new )?(?:file|note)(?: called| named)? (.+?)(?: (?:saying|that says|with) (.+))?", c)) != null)
+                return create(c, m.group(1), m.group(2) == null ? "" : m.group(2));
+            if ((m = match("(?:open|launch|start) (.+)", c)) != null) return open(m.group(1));
+            if ((m = match("(?:call|dial|phone) (.+)", c)) != null) return phone(c, m.group(1), null);
+            if ((m = match("(?:text|message|send a (?:text|message) to) (.+?) (?:saying|that says) (.+)", c)) != null)
+                return phone(c, m.group(1), m.group(2));
+            if ((m = match("(?:search|google)(?: the (?:web|internet))?(?: for)? (.+)", c)) != null) {
+                app.startActivity(new Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, m.group(1)));
+                return "Searching, sir.";
+            }
+            if ((m = match("(?:set )?(?:a )?timer (?:for )?(\\d+) (second|minute|hour)s?", c)) != null) {
+                int seconds = Integer.parseInt(m.group(1))
+                        * (m.group(2).startsWith("h") ? 3600 : m.group(2).startsWith("m") ? 60 : 1);
+                app.startActivity(new Intent(AlarmClock.ACTION_SET_TIMER)
+                        .putExtra(AlarmClock.EXTRA_LENGTH, seconds).putExtra(AlarmClock.EXTRA_SKIP_UI, true));
+                return "Timer set, sir.";
+            }
+            if ((m = match("remember (?:that )?(.+)", c)) != null) {
+                String all = store.getString("memory", "");
+                store.edit().putString("memory", all + m.group(1) + "\n").apply();
+                return "Noted, sir.";
+            }
+            if (match("what do you remember|show (?:my )?(?:memory|memories)", c) != null) {
+                String all = store.getString("memory", "").trim();
+                return all.isEmpty() ? "Nothing yet, sir." : all;
+            }
+            if (match("(?:forget|delete|clear) (?:everything|(?:all )?(?:my )?memories)", c) != null)
+                return "Say confirm forget to erase my memory, sir.";
+            if (match("confirm forget", c) != null) {
+                store.edit().remove("memory").apply();
+                return "Forgotten, sir.";
+            }
+            if (match("(?:turn )?(?:the )?volume up|turn up the volume|louder", c) != null) return volume(AudioManager.ADJUST_RAISE);
+            if (match("(?:turn )?(?:the )?volume down|turn down the volume|quieter", c) != null) return volume(AudioManager.ADJUST_LOWER);
+            if ((m = match("(?:turn )?(on|off) (?:the )?(?:flashlight|torch)|(?:turn )?(?:the )?(?:flashlight|torch) (on|off)|turn (?:the )?(?:flashlight|torch) (on|off)", c)) != null) {
+                String word = m.group(1) != null ? m.group(1) : m.group(2) != null ? m.group(2) : m.group(3);
+                return torch(word.equalsIgnoreCase("on"));
+            }
+            if (match("(?:what(?:'s| is) the |what )?time(?: is it)?", c) != null)
+                return "It is " + new SimpleDateFormat("h:mm a", Locale.UK).format(new Date()) + ", sir.";
+            if (match("(?:what(?:'s| is) )?(?:the |today's )?date(?: today)?", c) != null)
+                return "Today is " + new SimpleDateFormat("EEEE, d MMMM", Locale.UK).format(new Date()) + ".";
+            if (match("(?:what(?:'s| is) (?:my |the )?)?battery(?: level)?", c) != null) {
+                BatteryManager battery = (BatteryManager) app.getSystemService(Context.BATTERY_SERVICE);
+                return "Battery at " + battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) + " percent, sir.";
+            }
+            if (match("what can you do|help", c) != null)
+                return "Try: open YouTube. Call Mum. Text Mum saying on my way. Create a folder called School. "
+                        + "Create a file called list saying buy milk. Set a timer for 5 minutes. Turn on the flashlight.";
+        } catch (Exception e) {
+            return "I'm afraid that failed, sir.";
+        }
+        return "I can't do that one yet, sir. Say help to hear what I can do.";
+    }
+
+    private String open(String wanted) {
+        PackageManager pm = app.getPackageManager();
+        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> apps = pm.queryIntentActivities(launcher, 0);
+        String target = plain(wanted.replaceFirst("(?i)^the ", "").replaceFirst("(?i) app$", ""));
+        ResolveInfo best = null;
+        int bestScore = 0;
+        for (ResolveInfo info : apps) {
+            String name = plain(info.loadLabel(pm).toString());
+            int score = name.equals(target) ? 3
+                    : target.length() >= 3 && name.startsWith(target) ? 2
+                    : target.length() >= 3 && name.contains(target) ? 1 : 0;
+            if (score > bestScore) {
+                best = info;
+                bestScore = score;
+            }
+        }
+        if (best == null) return "I can't find an app called " + wanted + ", sir.";
+        Intent start = pm.getLaunchIntentForPackage(best.activityInfo.packageName);
+        if (start == null) return "That app won't open, sir.";
+        app.startActivity(start);
+        return "Opening " + best.loadLabel(pm) + ".";
+    }
+
+    /** content == null makes a folder, otherwise a text file. */
+    private String create(String command, String name, String content) throws Exception {
+        String saved = store.getString("folder", null);
+        if (saved == null) {
+            waitingForFolder = command;
+            app.chooseFolder();
+            return "Choose where I may keep your files, sir.";
+        }
+        String clean = name.replaceAll("[\\\\/:*?\"<>|]", "").trim();
+        if (clean.isEmpty()) return "I need a name for that, sir.";
+        Uri tree = Uri.parse(saved);
+        Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        String type = content == null ? DocumentsContract.Document.MIME_TYPE_DIR : "text/plain";
+        Uri made = DocumentsContract.createDocument(app.getContentResolver(), parent, type, clean);
+        if (made == null) return "I couldn't create that, sir.";
+        if (content != null) {
+            try (OutputStream out = app.getContentResolver().openOutputStream(made)) {
+                out.write(content.getBytes(StandardCharsets.UTF_8));
+            }
+        }
+        return (content == null ? "Folder " : "File ") + clean + " created, sir.";
+    }
+
+    String folderChosen(Uri tree) {
+        app.getContentResolver().takePersistableUriPermission(tree,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        store.edit().putString("folder", tree.toString()).apply();
+        String next = waitingForFolder;
+        waitingForFolder = null;
+        return next == null ? "I'll keep your files there, sir." : run(next);
+    }
+
+    /** Opens the dialer or the message screen. You press call or send yourself. */
+    private String phone(String command, String who, String message) {
+        String number = who.replaceAll("[\\s()-]", "");
+        if (!number.matches("\\+?\\d{3,}")) {
+            if (app.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                waitingForContacts = command;
+                app.askContacts();
+                return "I need your contacts for that, sir.";
+            }
+            Map<String, String> found = new LinkedHashMap<>();
+            Uri uri = Uri.withAppendedPath(ContactsContract.CommonDataKinds.Phone.CONTENT_FILTER_URI, Uri.encode(who));
+            String[] columns = {ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER};
+            try (Cursor cursor = app.getContentResolver().query(uri, columns, null, null, null)) {
+                while (cursor != null && cursor.moveToNext()) found.putIfAbsent(cursor.getString(0), cursor.getString(1));
+            }
+            if (found.isEmpty()) return "I find no contact called " + who + ", sir.";
+            String chosen = null;
+            for (String name : found.keySet()) if (name.equalsIgnoreCase(who)) chosen = name;
+            if (chosen == null && found.size() > 1)
+                return "Which one, sir? " + String.join(", ", found.keySet()) + ". Say the full name.";
+            number = found.get(chosen != null ? chosen : found.keySet().iterator().next());
+        }
+        Intent intent = message == null
+                ? new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
+                : new Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)).putExtra("sms_body", message);
+        app.startActivity(intent);
+        return message == null ? "Press call when ready, sir." : "Press send when ready, sir.";
+    }
+
+    String contactsAnswered(boolean granted) {
+        String next = waitingForContacts;
+        waitingForContacts = null;
+        if (!granted) return "Very well, sir. You can still give me a number.";
+        return next == null ? "Thank you, sir." : run(next);
+    }
+
+    private String volume(int direction) {
+        AudioManager audio = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
+        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI);
+        return "Done, sir.";
+    }
+
+    private String torch(boolean on) throws Exception {
+        CameraManager cameras = (CameraManager) app.getSystemService(Context.CAMERA_SERVICE);
+        for (String id : cameras.getCameraIdList()) {
+            Boolean flash = cameras.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+            if (flash != null && flash) {
+                cameras.setTorchMode(id, on);
+                return on ? "Light on, sir." : "Light off, sir.";
+            }
+        }
+        return "This phone has no flashlight, sir.";
+    }
+}
