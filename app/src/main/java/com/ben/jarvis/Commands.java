@@ -55,7 +55,7 @@ class Commands {
         try {
             if ((m = match("(?:create|make|add) (?:a |an )?(?:new )?folder(?: called| named)? (.+)", c)) != null)
                 return create(c, m.group(1), null);
-            if ((m = match("(?:create|make|write) (?:a |an )?(?:new )?(?:file|note)(?: called| named)? (.+?)(?: (?:saying|that says|with) (.+))?", c)) != null)
+            if ((m = match("(?:create|make|write) (?:a |an )?(?:new )?file(?: called| named)? (.+?)(?: (?:saying|that says|with) (.+))?", c)) != null)
                 return create(c, m.group(1), m.group(2) == null ? "" : m.group(2));
             if ((m = match("(?:open|launch|start) (.+)", c)) != null) return open(m.group(1));
             if ((m = match("(?:call|dial|phone) (.+)", c)) != null) return phone(c, m.group(1), null);
@@ -107,7 +107,7 @@ class Commands {
         } catch (Exception e) {
             return "I'm afraid that failed, sir.";
         }
-        return "I can't do that one yet, sir. Say help to hear what I can do.";
+        return null;
     }
 
     private String open(String wanted) {
@@ -127,7 +127,7 @@ class Commands {
                 bestScore = score;
             }
         }
-        if (best == null) return "I can't find an app called " + wanted + ", sir.";
+        if (best == null) return null;
         Intent start = pm.getLaunchIntentForPackage(best.activityInfo.packageName);
         if (start == null) return "That app won't open, sir.";
         app.startActivity(start);
@@ -155,6 +155,30 @@ class Commands {
             }
         }
         return (content == null ? "Folder " : "File ") + clean + " created, sir.";
+    }
+
+    String save(String name, String content) {
+        try {
+            if (store.getString("folder", null) == null) {
+                app.chooseFolder();
+                return "Choose a folder, sir, then tap Save again.";
+            }
+            return create("", name, content);
+        } catch (Exception e) {
+            return "I couldn't save that, sir.";
+        }
+    }
+
+    boolean hasKey() {
+        return !store.getString("key", "").isEmpty();
+    }
+
+    void setKey(String key) {
+        store.edit().putString("key", key).apply();
+    }
+
+    String key() {
+        return store.getString("key", "");
     }
 
     String folderChosen(Uri tree) {

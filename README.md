@@ -8,10 +8,13 @@ A voice assistant for Android. Say "Hey Jarvis" followed by a command.
 3. Open Jarvis and allow the microphone.
 
 ## Commands
-open <app> · call <name> · text <name> saying <message> · search for <words> ·
-create a folder called <name> · create a file called <name> saying <text> ·
-set a timer for 5 minutes · remember that <fact> · what do you remember ·
-volume up / down · turn on the flashlight · time · date · battery · help
+open <app> · call <name> · text <name> saying <message> · create a folder called <name> ·
+create a file called <name> saying <text> · set a timer for 5 minutes · volume up · turn on the flashlight ·
+add task <text> · remind me to <text> in 10 minutes · note that <text> · remember <fact> ·
+menu · hologram · boot up · theme gold · change your voice
+
+## AI chat
+In the app, open Menu, then Connections, and save your own free Gemini key from aistudio.google.com/apikey.
+The key stays on your phone. Never commit it to this repository.
 
 Jarvis listens only while it is on screen. You press call or send yourself.
-There is no AI chat yet, so it answers these commands only.
