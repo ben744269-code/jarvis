@@ -1,5 +1,7 @@
 plugins { id 'com.android.application' }
 
+def build = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+
 android {
     namespace 'com.ben.jarvis'
     compileSdk 35
@@ -7,8 +9,8 @@ android {
         applicationId 'com.ben.jarvis'
         minSdk 26
         targetSdk 35
-        versionCode (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
-        versionName "1.${versionCode}"
+        versionCode build
+        versionName "1.${build}"
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
