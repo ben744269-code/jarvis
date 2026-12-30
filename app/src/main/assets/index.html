@@ -186,6 +186,7 @@ form{box-shadow:none}
 <div id="name">J.A.R.V.I.S.</div>
 <div id="wave" aria-hidden="true"></div>
 <div id="status" role="status">Starting…</div>
+<div id="diag" style="text-align:center;color:var(--warn);font-size:12px"></div>
 <main id="view" aria-live="polite"></main>
 </div>
 <aside>
@@ -781,7 +782,7 @@ deco();render();look();orb();tick();setTimeout(boot,0);setInterval(tick,5000);
   use("dictation").then(x=>{
     dict=x;
     if(!x){note="Voice input isn't available. You can type.";mode();return}
-    x.onFinal(e=>heard(e.text));
+    x.onFinal(e=>{$("#diag").textContent="";heard(e.text)});
     x.onPartial(e=>{
       if(speaking&&/^(stop|quiet)\b|\b(hey jarvis|jarvis stop)\b/i.test(e.text.trim())&&!lastSaid.includes(norm(e.text))){hush();chime();awake=Date.now()+30000}
       if(e.text&&!speaking)status("Hearing: "+e.text);
@@ -808,6 +809,7 @@ deco();render();look();orb();tick();setTimeout(boot,0);setInterval(tick,5000);
 })();
 
 window.__say=t=>{if(t){add("jarvis",t);speak(t)}};
+window.__diag=t=>{$("#diag").textContent="Mic check: "+t};
 window.__back=()=>{
   if(!$("#sheet").hidden){$("#sheet").hidden=true;return true}
   if(!$("#holo").hidden){$("#holo").hidden=true;camOff();return true}

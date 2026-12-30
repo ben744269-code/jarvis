@@ -57,6 +57,7 @@ check("back closes menu", "__back() && $('#sheet').hidden")
 check("hologram opens", "$('#gear').click();$('#holobtn').click(); !$('#holo').hidden && $('#tiles').children.length>0")
 check("hologram closes", "$('#holoclose').click(); $('#holo').hidden")
 check("mic ring", "$('#core').click(); true")
+check("mic check line", "__diag('test'); $('#diag').textContent==='Mic check: test'")
 check("phone command reaches Android", "Native.run('what time is it').startsWith('It is')")
 check("no script errors", "errors.length===0 || (console.log(errors.join(' | ')), false)")
 

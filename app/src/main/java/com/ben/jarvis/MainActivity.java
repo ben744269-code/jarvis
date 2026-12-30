@@ -2,7 +2,10 @@ package com.ben.jarvis;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ComponentName;
 import android.content.Intent;
+import android.content.pm.ResolveInfo;
+import android.speech.RecognitionService;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -60,6 +63,14 @@ public class MainActivity extends Activity {
     };
     private volatile boolean speaking;
     private String language = "";
+    private String service = "phone default";
+    private boolean sound;
+    /** Some voice services stop answering without any error; start them again. */
+    private final Runnable noAnswer = () -> {
+        stopRecognizer();
+        report("the voice service (" + service + ") is not answering");
+        schedule(500);
+    };
 
     @Override
     protected void onCreate(Bundle state) {
@@ -147,7 +158,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (recognizer == null) {
-            recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            recognizer = newRecognizer();
             recognizer.setRecognitionListener(new Ears());
         }
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -155,6 +166,8 @@ public class MainActivity extends Activity {
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         if (!language.isEmpty()) intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
         listening = true;
+        sound = false;
+        main.postDelayed(noAnswer, 8000);
         try {
             recognizer.startListening(intent);
         } catch (Exception e) {
@@ -165,11 +178,30 @@ public class MainActivity extends Activity {
 
     private void stopRecognizer() {
         main.removeCallbacks(startListening);
+        main.removeCallbacks(noAnswer);
         listening = false;
         if (recognizer != null) {
             recognizer.destroy();
             recognizer = null;
         }
+    }
+
+    /** Google's voice service works more reliably for apps than some phone makers' own. */
+    private SpeechRecognizer newRecognizer() {
+        String[] google = {"com.google.android.googlequicksearchbox", "com.google.android.tts", "com.google.android.as"};
+        for (String wanted : google) {
+            for (ResolveInfo found : getPackageManager().queryIntentServices(new Intent(RecognitionService.SERVICE_INTERFACE), 0)) {
+                if (found.serviceInfo.packageName.equals(wanted)) {
+                    service = "Google";
+                    return SpeechRecognizer.createSpeechRecognizer(this, new ComponentName(wanted, found.serviceInfo.name));
+                }
+            }
+        }
+        return SpeechRecognizer.createSpeechRecognizer(this);
+    }
+
+    private void report(String note) {
+        js("window.__diag&&__diag(" + quote(note) + ")");
     }
 
     private class Ears implements RecognitionListener {
@@ -180,6 +212,7 @@ public class MainActivity extends Activity {
 
         @Override
         public void onResults(Bundle results) {
+            main.removeCallbacks(noAnswer);
             listening = false;
             failures = 0;
             String text = first(results);
@@ -195,10 +228,15 @@ public class MainActivity extends Activity {
 
         @Override
         public void onError(int error) {
+            main.removeCallbacks(noAnswer);
             listening = false;
+            report((sound ? "heard sound but no words" : "no sound reaching the mic") + " (" + service + ", code " + error + ")");
             if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                 micOn = false;
                 js("__mic(false,'not_granted')");
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    report("allow the microphone for the Google app in phone Settings, then tap the ring");
+                }
             } else if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                 schedule(300);
             } else {
@@ -212,8 +250,17 @@ public class MainActivity extends Activity {
             }
         }
 
-        @Override public void onReadyForSpeech(Bundle params) { }
-        @Override public void onBeginningOfSpeech() { }
+        @Override
+        public void onReadyForSpeech(Bundle params) {
+            main.removeCallbacks(noAnswer);
+        }
+
+        @Override
+        public void onBeginningOfSpeech() {
+            sound = true;
+            report("hearing you (" + service + ")");
+        }
+
         @Override public void onRmsChanged(float level) { }
         @Override public void onBufferReceived(byte[] buffer) { }
         @Override public void onEndOfSpeech() { }
