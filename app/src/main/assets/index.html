@@ -162,7 +162,7 @@ form{box-shadow:none}
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Exo+2:wght@400;600&display=swap">
 
 <div class="app">
-<header><span id="sys"></span><span id="clock"></span><span id="mic" role="status">MIC OFF</span><button id="full" aria-label="Full screen">⛶</button><button id="gear" aria-label="Open settings">☰ Menu</button></header>
+<header><span id="sys"></span><span id="clock"></span><span id="mic" role="status">MIC OFF</span><button id="gear" aria-label="Open settings">☰ Menu</button></header>
 <div class="hud">
 <aside>
 <section class="box"><h2>SYSTEM STATS</h2><div id="stats"></div></section>
@@ -232,7 +232,7 @@ let speechRun=0,current=null;
 function speak(t){
   lastSaid=norm(t);lastSaidAt=Date.now();
   if(!cfg.voiceOn)return;
-  if(!window.speechSynthesis){status("No voice in this app. Open this page in Chrome.",true);return}
+  if(!window.speechSynthesis){status("No voice available on this phone.",true);return}
   speechSynthesis.cancel();
   const run=++speechRun;
   const clean=t.replace(/https?:\S+/g,"").replace(/[*#_`]/g,"").slice(0,1800);
@@ -321,7 +321,7 @@ async function stayAwake(){try{if(lock)await lock.release();lock=cfg.awakeScreen
 function listen(){
   if(!dict||listening)return;
   dict.start(cfg.lang?{language:cfg.lang}:undefined).catch(e=>{
-    if(e.code==="unavailable"&&cfg.lang){cfg.lang="";keep();status("That language isn't available. Back to automatic; tap again.",true);return}status(e.code==="not_granted"?"Microphone is blocked. Allow it in the page's Permissions menu.":"Couldn't start the microphone. Tap again.",true)});
+    if(e.code==="unavailable"&&cfg.lang){cfg.lang="";keep();status("That language isn't available. Back to automatic; tap again.",true);return}status(e.code==="not_granted"?"Microphone is blocked. Allow it in phone Settings, Apps, Jarvis.":"Couldn't start the microphone. Tap again.",true)});
 }
 document.addEventListener("click",e=>{
   try{audio=audio||new AudioContext();audio.resume()}catch(x){}
@@ -454,6 +454,7 @@ function connections(v){
     const b=el("button",null,"Import "+name+" file");b.onclick=()=>{importInto=name;$("#file").click()};v.append(b);
   }
   v.append(el("div","row","Calendar: not in the app yet."));
+  const bk=el("button",null,"Open backup screen");bk.onclick=()=>Native.backupScreen();v.append(bk);
 }
 
 /* ---------- neural sphere ---------- */
@@ -556,7 +557,7 @@ function control(q){
 function prompt(q,search){
   const data=items.filter(x=>x.kind!=="chat"&&x.kind!=="apps").slice(-80).map(({id,kind,text,done,at,folder})=>({id,kind,text,done,at,folder}));
   const cmd=items.find(x=>x.kind==="command"&&(" "+norm(q)+" ").includes(" "+norm(x.phrase)+" "));
-  return `You are JARVIS, the user's personal butler, speaking through a phone web app. Talk like a warm, unflappable English butler: courteous, natural, with a light dry wit now and then. Replies are spoken aloud, so answer in one or two short sentences, under 30 words, unless asked to explain or write something long. Lead with the answer. No lists, no markdown, no "as an AI", no "Great question", no summing up, no offering further help. Typical phrasing: "Very good, sir.", "Right away.", "Consider it noted.", "I'm afraid that's beyond me, sir." Address the user by their saved name, else "sir". Reply in the user's language.
+  return `You are JARVIS, the user's personal butler, speaking through an Android app. Talk like a warm, unflappable English butler: courteous, natural, with a light dry wit now and then. Replies are spoken aloud, so answer in one or two short sentences, under 30 words, unless asked to explain or write something long. Lead with the answer. No lists, no markdown, no "as an AI", no "Great question", no summing up, no offering further help. Typical phrasing: "Very good, sir.", "Right away.", "Consider it noted.", "I'm afraid that's beyond me, sir." Address the user by their saved name, else "sir". Reply in the user's language.
 You cannot control the phone, install things, change volume, take screenshots, run commands, or send messages by yourself. You CAN prepare a call or a message: the page shows a button and the user taps it, then presses send or call. Numbers come only from saved contacts or what the user just said; never invent one, ask instead. Use international format (Philippines 09xx becomes +639xx). Never say it was sent or called. To open an app, use "open" with its official https link (YouTube, Maps, Facebook, Spotify and so on). Reminders ring only while this page is open. Say so plainly if relevant; never claim an action you did not put in "actions".${search?" Use web search for current facts.":""}
 Now: ${new Date().toString()}
 Saved data: ${JSON.stringify(data)}${doc?`
@@ -593,14 +594,14 @@ async function ask(q){
   if(done!==null){if(done){add("jarvis",done,quick);speak(done)}return}
   if(pendingDelete&&/^(yes|confirm|delete it|go ahead)\b/i.test(q)){const id=pendingDelete;pendingDelete=null;await remove(id);add("jarvis","Gone, sir.");speak("Gone, sir.");return}
   if(pendingDelete&&/^(no|cancel|keep)\b/i.test(q)){pendingDelete=null;add("jarvis","I'll keep it, sir.");speak("I'll keep it, sir.");return}
-  if(!sample){add("jarvis","My brain isn't reachable here. Open this page from your Claude artifacts while signed in.");return}
+  if(!sample){add("jarvis","I'm still starting up, sir. Try again in a moment.");return}
   const nq=norm(q),found=items.find(x=>x.kind==="file"&&nq.includes(norm(x.text.replace(/\.\w+$/,""))));
   const src=/\binstagram\b/i.test(q)?newestIn("Instagram"):/\b(bank|balance|statement|transactions?|spend|spent)\b/i.test(q)?newestIn("Bank"):null;
   const pick=found||src;
   if(pick)doc={name:pick.text,text:pick.body,incomplete:!!pick.cut};
   busy=true;mode();
   let mail=null;
-  if(mailWords.test(q)&&!/\b(write|draft|compose)\b/i.test(q)){
+  if(mcp&&mailWords.test(q)&&!/\b(write|draft|compose)\b/i.test(q)){
     try{mail=await latestMail()}catch(e){busy=false;const m=mailError(e);add("jarvis",m);speak(m);mode();if(queued){const n=queued;queued=null;ask(n)}return}
   }
   const search=canSearch&&/weather|news|today|latest|current|price|score|search|look up|who is|forecast|panahon|balita/i.test(q);
@@ -684,7 +685,7 @@ function render(){
   const last=chat[chat.length-1];
   if(!cfg.chat&&last&&last.who!=="me"&&(last.actions?.length||!cfg.voiceOn||!window.speechSynthesis))v.lastElementChild.classList.add("keep");
   v.scrollTop=v.scrollHeight;
-  if(!$("#sheet").hidden&&view!=="voice")sheet();
+  if(!$("#sheet").hidden&&["task","note","memory","file","apps"].includes(view))sheet();
 }
 function field(name,control){const l=el("label");l.append(el("span",null,name),control);return l}
 function sheet(){
@@ -753,8 +754,6 @@ function sheet(){
   }
 }
 document.querySelectorAll("nav [data-v]").forEach(b=>b.onclick=()=>{view=b.dataset.v;tabs();sheet()});
-$("#full").onclick=()=>{const d=document;(d.fullscreenElement?d.exitFullscreen():d.documentElement.requestFullscreen()).catch(()=>status("Full screen isn't available here.",true))};
-if(!document.documentElement.requestFullscreen)$("#full").hidden=true;
 $("#gear").onclick=()=>{$("#sheet").hidden=false;sheet()};
 $("#close").onclick=()=>{$("#sheet").hidden=true};
 $("#sheet").onclick=e=>{if(e.target.id==="sheet")e.target.hidden=true};
@@ -781,7 +780,7 @@ deco();render();look();orb();tick();setTimeout(boot,0);setInterval(tick,5000);
   use("sample").then(async x=>{sample=x;if(x){const l=await x.limits().catch(()=>null);canSearch=!!(l&&l.webSearch)}});
   use("dictation").then(x=>{
     dict=x;
-    if(!x){note="To talk, open this page in Chrome on your phone. Typing works here.";mode();return}
+    if(!x){note="Voice input isn't available. You can type.";mode();return}
     x.onFinal(e=>heard(e.text));
     x.onPartial(e=>{
       if(speaking&&/^(stop|quiet)\b|\b(hey jarvis|jarvis stop)\b/i.test(e.text.trim())&&!lastSaid.includes(norm(e.text))){hush();chime();awake=Date.now()+30000}
@@ -789,7 +788,7 @@ deco();render();look();orb();tick();setTimeout(boot,0);setInterval(tick,5000);
     });
     setTimeout(listen,800);
     x.onState(e=>{const was=listening;listening=e.state!=="idle";if(was!==listening)stayAwake();mode();
-      if(!listening&&e.reason&&e.reason!=="stopped")status({hidden:"Mic paused when you left. Tap once to resume.",time_limit:"Mic timed out. Tap once to resume.",not_granted:"Mic is blocked. Allow it in Permissions.",rate_limited:"Mic is busy. Wait a moment, then tap."}[e.reason]||"Mic stopped ("+e.reason+"). Tap once to resume.",true);
+      if(!listening&&e.reason&&e.reason!=="stopped")status({hidden:"Mic paused when you left. Tap once to resume.",time_limit:"Mic timed out. Tap once to resume.",not_granted:"Mic is blocked. Allow it in phone Settings, Apps, Jarvis.",rate_limited:"Mic is busy. Wait a moment, then tap."}[e.reason]||"Mic stopped ("+e.reason+"). Tap once to resume.",true);
     });
     mode();
   });
@@ -809,4 +808,10 @@ deco();render();look();orb();tick();setTimeout(boot,0);setInterval(tick,5000);
 })();
 
 window.__say=t=>{if(t){add("jarvis",t);speak(t)}};
+window.__back=()=>{
+  if(!$("#sheet").hidden){$("#sheet").hidden=true;return true}
+  if(!$("#holo").hidden){$("#holo").hidden=true;camOff();return true}
+  return false;
+};
+Native.ready();
 </script>

@@ -15,6 +15,11 @@ import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
 import android.view.WindowManager;
+import android.util.Log;
+import android.webkit.ConsoleMessage;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebResourceResponse;
+import android.os.Build;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -28,6 +33,8 @@ import android.widget.FrameLayout;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Scanner;
@@ -45,7 +52,12 @@ public class MainActivity extends Activity {
     private Commands commands;
     private ValueCallback<Uri[]> fileAnswer;
     private PermissionRequest cameraRequest;
-    private boolean voiceReady, micOn, visible, listening;
+    private boolean voiceReady, micOn, visible, listening, screenReady, backupShown;
+    private int failures;
+    private Runnable waitingSpeech;
+    private final Runnable useBackup = () -> {
+        if (!screenReady) showBackup();
+    };
     private volatile boolean speaking;
     private String language = "";
 
@@ -57,6 +69,8 @@ public class MainActivity extends Activity {
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(0xFF141416);
+        // lets the build server inspect the app in its test emulator; never on a real phone
+        if ("ranchu".equals(Build.HARDWARE)) WebView.setWebContentsDebuggingEnabled(true);
         web = new WebView(this);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -76,18 +90,35 @@ public class MainActivity extends Activity {
         voice = new TextToSpeech(this, status -> {
             if (status != TextToSpeech.SUCCESS) return;
             voice.setOnUtteranceProgressListener(new Progress());
-            voiceReady = true;
-            js("window.__voices&&__voices()");
+            main.post(() -> {
+                voiceReady = true;
+                if (waitingSpeech != null) waitingSpeech.run();
+                waitingSpeech = null;
+                js("window.__voices&&__voices()");
+            });
         });
-        web.loadDataWithBaseURL(HOME, asset("index.html"), "text/html", "UTF-8", null);
+        web.loadUrl(HOME + "index.html");
+        main.postDelayed(useBackup, 12000);
     }
 
-    private String asset(String name) {
-        try (InputStream in = getAssets().open(name); Scanner all = new Scanner(in, "UTF-8").useDelimiter("\\A")) {
-            return all.next();
-        } catch (Exception e) {
-            return "Jarvis could not load its screen.";
+    /** A small screen with no extras, for when the main one cannot start. */
+    private void showBackup() {
+        main.post(() -> {
+            if (web == null) return;
+            backupShown = true;
+            web.loadUrl(HOME + "backup.html");
+        });
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (backupShown || !screenReady) {
+            super.onBackPressed();
+            return;
         }
+        web.evaluateJavascript("window.__back&&__back()", closed -> {
+            if (!"true".equals(closed)) finish();
+        });
     }
 
     private void js(String code) {
@@ -124,7 +155,12 @@ public class MainActivity extends Activity {
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         if (!language.isEmpty()) intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
         listening = true;
-        recognizer.startListening(intent);
+        try {
+            recognizer.startListening(intent);
+        } catch (Exception e) {
+            stopRecognizer();
+            schedule(2000);
+        }
     }
 
     private void stopRecognizer() {
@@ -145,6 +181,7 @@ public class MainActivity extends Activity {
         @Override
         public void onResults(Bundle results) {
             listening = false;
+            failures = 0;
             String text = first(results);
             if (!text.isEmpty()) js("__final(" + quote(text) + ")");
             schedule(250);
@@ -165,8 +202,13 @@ public class MainActivity extends Activity {
             } else if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                 schedule(300);
             } else {
+                // 12 and 13: the chosen language is not supported or not downloaded
+                if (error == 12 || error == 13) language = "";
                 stopRecognizer();
-                schedule(2000);
+                if (++failures == 3) {
+                    js("window.status&&status('Voice input keeps failing (code " + error + "). Check your internet and the Google app.',true)");
+                }
+                schedule(failures < 3 ? 2000 : 8000);
             }
         }
 
@@ -271,6 +313,27 @@ public class MainActivity extends Activity {
 
     /** Links leave the app, so no outside page can ever reach the bridge. */
     private class Pages extends WebViewClient {
+        /** Serves the app's own files. Nothing under HOME ever goes to the internet. */
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            Uri url = request.getUrl();
+            if (!url.toString().startsWith(HOME)) return null;
+            String name = String.valueOf(url.getLastPathSegment());
+            try {
+                String type = name.endsWith(".js") ? "text/javascript" : "text/html";
+                return new WebResourceResponse(type, "UTF-8", getAssets().open(name));
+            } catch (IOException missing) {
+                return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
+            }
+        }
+
+        /** Android can kill the screen to free memory; start afresh instead of crashing. */
+        @Override
+        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            recreate();
+            return true;
+        }
+
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri url = request.getUrl();
@@ -287,6 +350,12 @@ public class MainActivity extends Activity {
     }
 
     private class Chrome extends WebChromeClient {
+        @Override
+        public boolean onConsoleMessage(ConsoleMessage message) {
+            Log.i("JARVIS", message.message() + " (line " + message.lineNumber() + ")");
+            return true;
+        }
+
         @Override
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> answer, FileChooserParams params) {
             if (fileAnswer != null) fileAnswer.onReceiveValue(null);
@@ -340,7 +409,8 @@ public class MainActivity extends Activity {
         public void speak(String id, String text, String name, float rate, float pitch) {
             main.post(() -> {
                 if (!voiceReady) {
-                    js("__tts(" + quote(id) + ",'error')");
+                    // the phone's voice is still starting; say it when ready
+                    waitingSpeech = () -> speak(id, text, name, rate, pitch);
                     return;
                 }
                 speaking = true;
@@ -353,13 +423,18 @@ public class MainActivity extends Activity {
                 }
                 voice.setSpeechRate(rate);
                 voice.setPitch(pitch);
-                voice.speak(text, TextToSpeech.QUEUE_FLUSH, null, id);
+                if (voice.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) {
+                    speaking = false;
+                    js("__tts(" + quote(id) + ",'error')");
+                    schedule(400);
+                }
             });
         }
 
         @JavascriptInterface
         public void stopSpeech() {
             main.post(() -> {
+                waitingSpeech = null;
                 if (voice != null) voice.stop();
                 if (speaking) {
                     speaking = false;
@@ -382,6 +457,29 @@ public class MainActivity extends Activity {
                 // an empty list means the default voice
             }
             return list.toString();
+        }
+
+        @JavascriptInterface
+        public void ready() {
+            main.post(() -> {
+                screenReady = true;
+                Log.i("JARVIS", "screen ready");
+            });
+        }
+
+        @JavascriptInterface
+        public void backupScreen() {
+            showBackup();
+        }
+
+        @JavascriptInterface
+        public void mainScreen() {
+            main.post(() -> {
+                backupShown = false;
+                screenReady = false;
+                web.loadUrl(HOME + "index.html");
+                main.postDelayed(useBackup, 12000);
+            });
         }
 
         @JavascriptInterface

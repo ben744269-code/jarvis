@@ -1,0 +1,73 @@
+"""Starts the app in an Android emulator, presses every button and fails on any error."""
+import json, subprocess, sys, time, urllib.request
+import websocket  # pip install websocket-client
+
+def adb(*a):
+    return subprocess.run(["adb", *a], capture_output=True, text=True).stdout
+
+adb("install", "-r", "-g", "app/build/outputs/apk/debug/app-debug.apk")
+adb("logcat", "-c")
+adb("shell", "am", "start", "-W", "-n", "com.ben.jarvis/.MainActivity")
+time.sleep(20)
+pid = adb("shell", "pidof", "com.ben.jarvis").strip()
+assert pid, "app is not running:\n" + adb("logcat", "-d", "-s", "AndroidRuntime")
+adb("forward", "tcp:9222", f"localabstract:webview_devtools_remote_{pid}")
+page = json.load(urllib.request.urlopen("http://localhost:9222/json"))[0]
+ws = websocket.create_connection(page["webSocketDebuggerUrl"], suppress_origin=True, timeout=30)
+count = 0
+
+def js(code):
+    global count
+    count += 1
+    ws.send(json.dumps({"id": count, "method": "Runtime.evaluate",
+                        "params": {"expression": code, "returnByValue": True, "awaitPromise": True}}))
+    while True:
+        reply = json.loads(ws.recv())
+        if reply.get("id") == count:
+            result = reply["result"]
+            assert "exceptionDetails" not in result, f"{code}: {result['exceptionDetails']}"
+            return result["result"].get("value")
+
+failed = []
+def check(name, code):
+    try:
+        ok = js(code)
+    except AssertionError as e:
+        ok = False
+        print(e)
+    print("PASS" if ok else "FAIL", name)
+    if not ok:
+        failed.append(name)
+    time.sleep(0.5)
+
+print("page:", page["url"])
+js("window.errors=[];addEventListener('error',e=>errors.push(e.message));addEventListener('unhandledrejection',e=>errors.push(String(e.reason)))")
+check("app helper file loaded", "!!window.claude && !!window.speechSynthesis")
+check("storage and mic connected", "!!col && !!dict")
+check("menu button", "$('#gear').click(); !$('#sheet').hidden")
+for tab in "voice task note memory apps file command look link about".split():
+    check(tab + " tab", f"$('[data-v={tab}]').click(); $('#body').children.length>0")
+check("close button", "$('#close').click(); $('#sheet').hidden")
+check("add a task", "ask('add task buy milk').then(()=>new Promise(r=>setTimeout(()=>r(items.some(x=>x.text==='buy milk')),300)))")
+check("task saved on phone", "localStorage.getItem('jarvis-db').includes('buy milk')")
+check("task Done button", "$('#gear').click();$('[data-v=task]').click();$('#body .row button').click(); new Promise(r=>setTimeout(()=>r(items.find(x=>x.kind==='task').done===true),300))")
+check("theme picker", "$('[data-v=look]').click();const s=$('#body select');s.value='blue';s.onchange();document.documentElement.dataset.look==='blue'")
+check("voice toggles", "$('[data-v=voice]').click();const n=document.querySelectorAll('#body button');n.forEach(b=>b.textContent!=='Clear'&&b.click());n.length>5")
+check("back closes menu", "__back() && $('#sheet').hidden")
+check("hologram opens", "$('#gear').click();$('#holobtn').click(); !$('#holo').hidden && $('#tiles').children.length>0")
+check("hologram closes", "$('#holoclose').click(); $('#holo').hidden")
+check("mic ring", "$('#core').click(); true")
+check("phone command reaches Android", "Native.run('what time is it').startsWith('It is')")
+check("no script errors", "errors.length===0 || (console.log(errors.join(' | ')), false)")
+
+js("Native.backupScreen()")
+time.sleep(4)
+check("backup screen", "location.href.endsWith('backup.html') && !!document.getElementById('mic')")
+js("document.getElementById('text').value='what time is it';document.getElementById('send').click()")
+check("backup command", "document.getElementById('out').textContent.startsWith('It is')")
+
+log = adb("logcat", "-d", "-s", "JARVIS", "AndroidRuntime")
+print(log[-4000:])
+if "FATAL EXCEPTION" in log:
+    failed.append("crash")
+sys.exit(f"failed: {failed}" if failed else 0)

@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jarvis backup</title>
+<style>
+body{margin:0;padding:16px;background:#141416;color:#f1f1f3;font:16px sans-serif}
+h1{color:#ff4133;font-size:20px}
+button,input{font:inherit;width:100%;box-sizing:border-box;margin:6px 0;padding:14px;border-radius:10px;border:1px solid #ff4133;background:#1d1d21;color:inherit}
+#out{min-height:60px;white-space:pre-wrap}
+</style>
+<h1>Jarvis backup screen</h1>
+<div id="out">Say or type a command, such as "open YouTube" or "set a timer for 5 minutes".</div>
+<button id="mic">Turn mic on</button>
+<input id="text" placeholder="Type a command">
+<button id="send">Send</button>
+<button onclick="Native.chooseFolder()">Choose folder for files</button>
+<button onclick="Native.mainScreen()">Try the main screen again</button>
+<script>
+var on=false,out=document.getElementById("out"),mic=document.getElementById("mic"),box=document.getElementById("text");
+function __say(t){out.textContent=t;Native.speak("b"+Date.now(),t,"",1,0.8)}
+function __tts(){}
+function __partial(){}
+function run(t){t=t.replace(/^\s*(hey |ok |okay )?jarvis[ ,.]*/i,"").trim();if(t)__say(Native.run(t)||"I can't do that from the backup screen, sir.")}
+function __final(t){out.textContent="Heard: "+t;if(/jarvis/i.test(t))run(t)}
+function __mic(state){on=state;mic.textContent=state?"Turn mic off (say Jarvis first)":"Turn mic on"}
+mic.onclick=function(){on?Native.micStop():Native.micStart("")};
+document.getElementById("send").onclick=function(){run(box.value);box.value=""};
+Native.micStop();
+</script>

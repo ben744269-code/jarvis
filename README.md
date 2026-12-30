@@ -18,3 +18,10 @@ In the app, open Menu, then Connections, and save your own free Gemini key from 
 The key stays on your phone. Never commit it to this repository.
 
 Jarvis listens only while it is on screen. You press call or send yourself.
+
+## Backups
+- If the main screen does not start, the app opens a simple backup screen by itself.
+  You can also open it from Menu, Connections.
+- The release keeps the build before the newest one as `jarvis-previous.apk`.
+  Android only installs it after you uninstall the newer app, which erases saved tasks and notes.
+- The `backup-simple` branch holds the first, simple version of the code.
