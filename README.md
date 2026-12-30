@@ -25,3 +25,7 @@ Jarvis listens only while it is on screen. You press call or send yourself.
 - The release keeps the build before the newest one as `jarvis-previous.apk`.
   Android only installs it after you uninstall the newer app, which erases saved tasks and notes.
 - The `backup-simple` branch holds the first, simple version of the code.
+
+## Updating the app
+New builds install over the old one because they share one signing key, kept in the build cache.
+If Android ever says "App not installed", uninstall Jarvis once and install the new file.
