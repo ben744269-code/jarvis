@@ -12,6 +12,12 @@ android {
         versionCode build
         versionName "1.${build}"
     }
+    signingConfigs {
+        debug {
+            def key = rootProject.file('signing/jarvis.keystore')
+            if (key.exists()) storeFile key
+        }
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
