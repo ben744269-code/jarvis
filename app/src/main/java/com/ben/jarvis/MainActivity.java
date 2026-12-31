@@ -63,6 +63,7 @@ public class MainActivity extends Activity {
     };
     private volatile boolean speaking;
     private String language = "";
+    private String voiceName;
     private String service = "phone default";
     private boolean sound;
     /** Some voice services stop answering without any error; start them again. */
@@ -217,7 +218,7 @@ public class MainActivity extends Activity {
             failures = 0;
             String text = first(results);
             if (!text.isEmpty()) js("__final(" + quote(text) + ")");
-            schedule(250);
+            schedule(100);
         }
 
         @Override
@@ -230,7 +231,9 @@ public class MainActivity extends Activity {
         public void onError(int error) {
             main.removeCallbacks(noAnswer);
             listening = false;
-            report((sound ? "heard sound but no words" : "no sound reaching the mic") + " (" + service + ", code " + error + ")");
+            boolean quiet = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
+            if (!quiet) report("voice input problem (" + service + ", code " + error + ")");
+            else if (sound) report("heard sound but no words (" + service + ")");
             if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                 micOn = false;
                 js("__mic(false,'not_granted')");
@@ -238,7 +241,7 @@ public class MainActivity extends Activity {
                     report("allow the microphone for the Google app in phone Settings, then tap the ring");
                 }
             } else if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                schedule(300);
+                schedule(100);
             } else {
                 // 12 and 13: the chosen language is not supported or not downloaded
                 if (error == 12 || error == 13) language = "";
@@ -289,7 +292,7 @@ public class MainActivity extends Activity {
             main.post(() -> {
                 speaking = false;
                 js("__tts(" + quote(id) + ",'" + how + "')");
-                schedule(600);
+                schedule(250);
             });
         }
     }
@@ -462,11 +465,15 @@ public class MainActivity extends Activity {
                 }
                 speaking = true;
                 stopRecognizer();
-                voice.setLanguage(java.util.Locale.UK);
-                try {
-                    for (Voice v : voice.getVoices()) if (v.getName().equals(name)) voice.setVoice(v);
-                } catch (Exception ignored) {
-                    // some speech engines cannot list voices; the default is used
+                // changing voice is slow on many phones, so only do it when it changes
+                if (!name.equals(voiceName)) {
+                    voiceName = name;
+                    voice.setLanguage(java.util.Locale.UK);
+                    try {
+                        for (Voice v : voice.getVoices()) if (v.getName().equals(name)) voice.setVoice(v);
+                    } catch (Exception ignored) {
+                        // some speech engines cannot list voices; the default is used
+                    }
                 }
                 voice.setSpeechRate(rate);
                 voice.setPitch(pitch);

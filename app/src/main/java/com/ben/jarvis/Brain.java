@@ -20,12 +20,30 @@ class Brain {
     }
 
     static String ask(String key, String prompt) throws Problem {
+        try {
+            return send(key, prompt, true);
+        } catch (Refused first) {
+            // a model that does not accept the speed setting answers without it
+            try {
+                return send(key, prompt, false);
+            } catch (Refused second) {
+                throw new Problem("Google refused that request, sir. Please check the key.");
+            }
+        }
+    }
+
+    private static class Refused extends Exception { }
+
+    private static String send(String key, String prompt, boolean quick) throws Problem, Refused {
         if (key.isEmpty()) throw new Problem("I need an AI key for that, sir. Open Menu, then Connections.");
         try {
             JSONObject part = new JSONObject().put("text", prompt);
+            JSONObject config = new JSONObject().put("responseMimeType", "application/json");
+            // think less, answer sooner
+            if (quick) config.put("thinkingConfig", new JSONObject().put("thinkingLevel", "low"));
             JSONObject body = new JSONObject()
                     .put("contents", new JSONArray().put(new JSONObject().put("parts", new JSONArray().put(part))))
-                    .put("generationConfig", new JSONObject().put("responseMimeType", "application/json"));
+                    .put("generationConfig", config);
             HttpURLConnection http = (HttpURLConnection) new URL(URL_TEXT).openConnection();
             http.setConnectTimeout(15000);
             http.setReadTimeout(60000);
@@ -37,7 +55,8 @@ class Brain {
             }
             int code = http.getResponseCode();
             if (code == 429) throw new Problem("The free AI limit is used up for now, sir.");
-            if (code == 400 || code == 401 || code == 403) throw new Problem("Google refused that key, sir. Please check it.");
+            if (code == 400) throw new Refused();
+            if (code == 401 || code == 403) throw new Problem("Google refused that key, sir. Please check it.");
             if (code != 200) throw new Problem("The AI service returned error " + code + ", sir.");
             try (InputStream in = http.getInputStream(); Scanner all = new Scanner(in, "UTF-8").useDelimiter("\\A")) {
                 JSONArray parts = new JSONObject(all.next()).getJSONArray("candidates").getJSONObject(0)
@@ -46,7 +65,7 @@ class Brain {
                 for (int i = 0; i < parts.length(); i++) text.append(parts.getJSONObject(i).optString("text"));
                 return text.toString();
             }
-        } catch (Problem p) {
+        } catch (Problem | Refused p) {
             throw p;
         } catch (Exception e) {
             throw new Problem("I couldn't reach the AI, sir. Check your internet.");

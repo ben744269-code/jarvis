@@ -59,6 +59,12 @@ check("hologram closes", "$('#holoclose').click(); $('#holo').hidden")
 check("mic ring", "$('#core').click(); true")
 check("mic check line", "__diag('test'); $('#diag').textContent==='Mic check: test'")
 check("phone command reaches Android", "Native.run('what time is it').startsWith('It is')")
+PHRASES = ["what's the time right now", "tell me the time", "what day is it", "how's my battery", "hello",
+           "thank you", "how are you", "add buy eggs to my tasks", "what are my tasks", "set a timer for five minutes",
+           "can you turn the flashlight on for me", "turn up the volume a bit", "never mind"]
+for phrase in PHRASES:
+    check("understands: " + phrase, f"control({json.dumps(phrase)}) !== null")
+check("no key answers at once", "ask('why is the sky blue').then(()=>!busy && chat.at(-1).text.includes('without an AI key'))")
 check("no script errors", "errors.length===0 || (console.log(errors.join(' | ')), false)")
 
 js("Native.backupScreen()")

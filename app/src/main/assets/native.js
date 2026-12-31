@@ -1,17 +1,17 @@
 // Stands in for the browser features the web version used, backed by the Android app.
 (function(){
   const waiting={};let nextId=1,finalCb,partialCb,stateCb;
-  const utterances={};
+  const utterances={};let voiceList=null;
   window.SpeechSynthesisUtterance=function(text){this.text=text};
   const synth={
     speak(u){const id=String(nextId++);utterances[id]=u;Native.speak(id,u.text,u.voice?u.voice.name:"",u.rate||1,u.pitch||1)},
     cancel(){for(const k in utterances)delete utterances[k];Native.stopSpeech()},
-    getVoices(){return JSON.parse(Native.voices())},
+    getVoices(){if(!voiceList||!voiceList.length)voiceList=JSON.parse(Native.voices());return voiceList},
     onvoiceschanged:null
   };
   Object.defineProperty(window,"speechSynthesis",{value:synth,configurable:true});
   window.__tts=(id,what)=>{const u=utterances[id];if(!u)return;if(what==="start")u.onstart&&u.onstart();else{delete utterances[id];what==="end"?u.onend&&u.onend():u.onerror&&u.onerror({error:"synthesis-failed"})}};
-  window.__voices=()=>synth.onvoiceschanged&&synth.onvoiceschanged();
+  window.__voices=()=>{voiceList=null;synth.onvoiceschanged&&synth.onvoiceschanged()};
   window.__final=t=>finalCb&&finalCb({text:t});
   window.__partial=t=>partialCb&&partialCb({text:t});
   window.__mic=(on,reason)=>stateCb&&stateCb({state:on?"listening":"idle",reason});

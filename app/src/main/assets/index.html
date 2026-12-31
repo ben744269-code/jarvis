@@ -117,8 +117,8 @@ body::after{display:none}
 header{border:0;justify-content:space-between}
 .me{background:color-mix(in srgb,var(--blue) 28%,var(--bg))}
 .box{background:var(--panel);box-shadow:none}
-#core{position:relative;filter:drop-shadow(0 0 8px color-mix(in srgb,var(--blue) 60%,transparent))}
-#core.listening{filter:drop-shadow(0 0 18px var(--blue))}
+#core{position:relative;filter:none!important}
+#core g,#core .glow{will-change:transform}
 #orb{position:absolute;left:20%;top:20%;width:60%;height:60%}
 #wave s{background:var(--blue)}
 #name{text-align:center;letter-spacing:.5em;font-weight:600;padding-left:.5em}
@@ -255,7 +255,7 @@ function speak(t){
     };
     speechSynthesis.speak(current);
   };
-  setTimeout(()=>next(0),80);
+  setTimeout(()=>next(0),10);
 }
 function welcome(){
   if(!greet)return;
@@ -462,17 +462,20 @@ function connections(v){
 const pts=Array.from({length:240},(_,i)=>{const y=1-2*(i+.5)/240,r=Math.sqrt(1-y*y),a=i*2.39996;return[Math.cos(a)*r,y,Math.sin(a)*r]});
 let turn=0;
 const still=matchMedia("(prefers-reduced-motion:reduce)").matches;
-function orb(){
-  const c=$("#orb"),w=c.clientWidth;if(w){
+let drawn=0;
+function orb(now){
+  if(!still&&now&&now-drawn<50){requestAnimationFrame(orb);return} // 20 frames a second is plenty
+  drawn=now||0;
+  const c=$("#orb"),w=c.clientWidth;if(w&&$("#sheet").hidden&&$("#holo").hidden){
   if(c.width!==w*2)c.width=c.height=w*2;
   const g=c.getContext("2d"),m=c.width/2,col=getComputedStyle(document.documentElement).getPropertyValue("--blue").trim();
-  turn+=speaking?.025:busy?.018:listening?.008:.003;
+  turn+=speaking?.075:busy?.054:listening?.024:.009;
   const R=m*.78*(speaking?1+Math.sin(Date.now()/90)*.07:1),cs=Math.cos(turn),sn=Math.sin(turn);
   g.clearRect(0,0,c.width,c.height);g.strokeStyle=g.fillStyle=col;g.lineWidth=1;
   const q=pts.map(([x,y,z])=>[m+(x*cs-z*sn)*R,m+y*R,x*sn+z*cs]);
   for(let i=0;i<q.length;i+=2){const a=q[i],b=q[(i+21)%q.length];g.globalAlpha=.12+(a[2]+1)*.12;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(i%14?b[0]:m,i%14?b[1]:m);g.stroke()}
   for(const [x,y,z] of q){g.globalAlpha=.3+(z+1)*.35;g.fillRect(x-2,y-2,4,4)}
-  g.globalAlpha=1;g.shadowColor=col;g.shadowBlur=30;g.beginPath();g.arc(m,m,m*.09,0,7);g.fill();g.shadowBlur=0;
+  g.globalAlpha=.25;g.beginPath();g.arc(m,m,m*.15,0,7);g.fill();g.globalAlpha=1;g.beginPath();g.arc(m,m,m*.09,0,7);g.fill();
   }
   if(!still)requestAnimationFrame(orb);
 }
@@ -497,8 +500,42 @@ function look(){document.documentElement.dataset.look=cfg.look;$(".app").classLi
 
 /* ---------- spoken menu control ---------- */
 let quick=[];
+const NUMS={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,fifteen:15,twenty:20,thirty:30,"forty five":45,sixty:60};
+function tidy(q){
+  let t=q.trim().replace(/[.?!,]+$/,"").replace(/^(?:(?:please|can you|could you|would you|will you|go ahead and|i want you to|i need you to|hey|okay|ok|now)[ ,]+)+/i,"");
+  // keep every word of anything that gets saved or sent
+  if(!/^(note|take a note|add a note|new note|remember|remind|text|message|send|write|add (a )?task|new task)\b/i.test(t))t=t.replace(/(?:[ ,]+(?:please|for me|right now|now|a bit|a little|sir|jarvis|thanks))+$/i,"");
+  t=t.replace(/\b(forty five|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|sixty)(?=[ -](?:second|minute|hour))/gi,w=>NUMS[w.toLowerCase()]);
+  t=t.replace(/^(?:set|start|put)(?: a| an)? (\d+)[ -](second|minute|hour)s? timer$/i,"set a timer for $1 $2s");
+  t=t.replace(/^(?:turn|switch) (?:the )?(flashlight|torch) (on|off)$/i,"turn $2 the $1").replace(/^switch (on|off) /i,"turn $1 ");
+  t=t.replace(/^(?:turn|make) (?:it )?(?:louder)$/i,"louder").replace(/^(?:turn|make) (?:it )?(?:quieter|softer)$/i,"quieter");
+  let m;
+  if(m=t.match(/^(?:add|put) (.+?) (?:to|on|in) (?:my )?(?:tasks?|to ?do(?: list)?|list)$/i))t="add task "+m[1];
+  return t;
+}
+function small(n){
+  if(/^(tell me |what is |whats |what s )?(the )?(current )?time( is it)?( today)?$|^(tell me )?what time (is it|it is)$/.test(n))return "It is "+new Date().toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})+", sir.";
+  if(/^(tell me )?(what (is |s )?|whats )?(the |todays |today s )?(date|day)( is it)?( today)?$|^what day is (it|today)( today)?$/.test(n))return "Today is "+new Date().toLocaleDateString([],{weekday:"long",month:"long",day:"numeric"})+".";
+  if(/battery/.test(n)&&/^(how|what|whats|check|tell|battery)/.test(n))return battery?"Battery at "+Math.round(battery.level*100)+" percent, sir.":Native.run("battery");
+  if(/^(hi|hello|yo|are you there|you there)$/.test(n))return "At your service, sir.";
+  if(/^good (morning|afternoon|evening)$/.test(n))return n.replace(/^g/,"G")+", sir.";
+  if(/^good ?night$/.test(n))return "Good night, sir.";
+  if(/^(thanks|thank you)( so much| very much)?$/.test(n))return "My pleasure, sir.";
+  if(/^how are you( doing| today)?$/.test(n))return "All systems running nicely, sir.";
+  if(/^(never ?mind|forget it|nothing)$/.test(n))return "Very good, sir.";
+  if(/^what can you do$|^help( me)?$/.test(n))return "I can open apps, call, text, set timers, use the flashlight, and keep your tasks and notes, sir.";
+  const list=n.match(/^(?:what (?:are|is) |whats |what s |read(?: me)? |list |tell me )(?:my |the )?(tasks|notes|to ?do list)$/);
+  if(list){
+    const kind=list[1]==="notes"?"note":"task",found=items.filter(x=>x.kind===kind&&!x.done).map(x=>x.text);
+    return found.length?`${found.length} ${kind}${found.length>1?"s":""}, sir: ${found.slice(-5).join(". ")}.`:`You have no ${kind}s, sir.`;
+  }
+  return null;
+}
 function control(q){
-  const n=norm(q).replace(/^(please |can you |could you )+/,"").replace(/ please$/,"");
+  q=tidy(q);
+  const n=norm(q);
+  const chat=small(n);
+  if(chat!==null)return chat;
   const show=v=>{$("#holo").hidden=true;camOff();view=v;$("#sheet").hidden=false;tabs();sheet()};
   const set=(k,val,msg)=>{cfg[k]=val;keep();if(!$("#sheet").hidden&&view==="voice")sheet();return msg};
   const clamp=(x,a,b)=>Math.round(Math.min(b,Math.max(a,x))*100)/100;
@@ -515,7 +552,7 @@ function control(q){
   if(th){const m=set("look",th[1],"Switching to "+th[1]+".");look();return m}
   const sw=n.match(/^(side panels|answer everything) (on|off)$/);
   if(sw){const m=set({"side panels":"sides","answer everything":"all"}[sw[1]],sw[2]==="on",sw[1]+" "+sw[2]+".");look();return m}
-  if(/^(mic|microphone) off$|^stop listening$/.test(n)){userStopped=true;if(dict)dict.stop();return "Very good. I shall be quiet, sir."}
+  if(/^(mic|microphone) off$|^stop listening$|^(turn|switch) (off (the )?(mic|microphone)|(the )?(mic|microphone) off)$/.test(n)){userStopped=true;if(dict)dict.stop();return "Very good. I shall be quiet, sir."}
   if(/^(chat|chat box) (on|off)$/.test(n)){const m=set("chat",n.endsWith("on"),n.endsWith("on")?"Chat on.":"Chat off.");render();return m}
   if(/^(voice|spoken replies) (on|off)$/.test(n)){const on=n.endsWith("on");if(!on)hush();return set("voiceOn",on,on?"Voice on.":"Voice off.")}
   const t=n.match(/^(chime|follow up|keep screen on) (on|off)$/);
@@ -596,6 +633,7 @@ async function ask(q){
   if(pendingDelete&&/^(yes|confirm|delete it|go ahead)\b/i.test(q)){const id=pendingDelete;pendingDelete=null;await remove(id);add("jarvis","Gone, sir.");speak("Gone, sir.");return}
   if(pendingDelete&&/^(no|cancel|keep)\b/i.test(q)){pendingDelete=null;add("jarvis","I'll keep it, sir.");speak("I'll keep it, sir.");return}
   if(!sample){add("jarvis","I'm still starting up, sir. Try again in a moment.");return}
+  if(!Native.hasKey()){const m="I can't answer that one without an AI key, sir. Say “help” for what I can do.";add("jarvis",m);speak(m);return}
   const nq=norm(q),found=items.find(x=>x.kind==="file"&&nq.includes(norm(x.text.replace(/\.\w+$/,""))));
   const src=/\binstagram\b/i.test(q)?newestIn("Instagram"):/\b(bank|balance|statement|transactions?|spend|spent)\b/i.test(q)?newestIn("Bank"):null;
   const pick=found||src;

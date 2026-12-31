@@ -33,6 +33,8 @@ class Commands {
     private final MainActivity app;
     private final SharedPreferences store;
     private String waitingForFolder, waitingForContacts;
+    private Map<String, ResolveInfo> installed;
+    private long listedAt;
 
     Commands(MainActivity app) {
         this.app = app;
@@ -112,13 +114,12 @@ class Commands {
 
     private String open(String wanted) {
         PackageManager pm = app.getPackageManager();
-        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> apps = pm.queryIntentActivities(launcher, 0);
         String target = plain(wanted.replaceFirst("(?i)^the ", "").replaceFirst("(?i) app$", ""));
         ResolveInfo best = null;
         int bestScore = 0;
-        for (ResolveInfo info : apps) {
-            String name = plain(info.loadLabel(pm).toString());
+        for (Map.Entry<String, ResolveInfo> entry : apps(pm).entrySet()) {
+            ResolveInfo info = entry.getValue();
+            String name = entry.getKey();
             int score = name.equals(target) ? 3
                     : target.length() >= 3 && name.startsWith(target) ? 2
                     : target.length() >= 3 && name.contains(target) ? 1 : 0;
@@ -132,6 +133,18 @@ class Commands {
         if (start == null) return "That app won't open, sir.";
         app.startActivity(start);
         return "Opening " + best.loadLabel(pm) + ".";
+    }
+
+    /** Reading every app's name takes a moment, so the list is kept for a minute. */
+    private synchronized Map<String, ResolveInfo> apps(PackageManager pm) {
+        if (installed == null || System.currentTimeMillis() - listedAt > 60000) {
+            installed = new LinkedHashMap<>();
+            Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            for (ResolveInfo info : pm.queryIntentActivities(launcher, 0))
+                installed.putIfAbsent(plain(info.loadLabel(pm).toString()), info);
+            listedAt = System.currentTimeMillis();
+        }
+        return installed;
     }
 
     /** content == null makes a folder, otherwise a text file. */
