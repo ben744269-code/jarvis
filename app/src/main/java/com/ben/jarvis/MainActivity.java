@@ -64,7 +64,6 @@ public class MainActivity extends Activity {
     private volatile boolean speaking;
     private String language = "";
     private String voiceName, lastPartial = "", utterance = "";
-    private long levelSent;
     private int stumbles;
     /** If the voice engine never says it finished, open the mic again anyway. */
     private final Runnable speechOver = () -> {
@@ -107,18 +106,28 @@ public class MainActivity extends Activity {
         });
         setContentView(root);
 
-        voice = new TextToSpeech(this, status -> {
-            if (status != TextToSpeech.SUCCESS) return;
-            voice.setOnUtteranceProgressListener(new Progress());
-            main.post(() -> {
-                voiceReady = true;
-                if (waitingSpeech != null) waitingSpeech.run();
-                waitingSpeech = null;
-                js("window.__voices&&__voices()");
-            });
-        });
+        startVoice("com.google.android.tts");
         web.loadUrl(HOME + "index.html");
         main.postDelayed(useBackup, 12000);
+    }
+
+    /** Google's speaking voice where the phone has it, otherwise the phone's own. */
+    private void startVoice(String engine) {
+        voice = new TextToSpeech(this, status -> main.post(() -> {
+            if (status != TextToSpeech.SUCCESS) {
+                if (engine != null) {
+                    voice.shutdown();
+                    startVoice(null);
+                }
+                return;
+            }
+            voice.setOnUtteranceProgressListener(new Progress());
+            voiceName = null;
+            voiceReady = true;
+            if (waitingSpeech != null) waitingSpeech.run();
+            waitingSpeech = null;
+            js("window.__voices&&__voices()");
+        }), engine);
     }
 
     /** A small screen with no extras, for when the main one cannot start. */
@@ -175,10 +184,7 @@ public class MainActivity extends Activity {
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         if (!language.isEmpty()) intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
         intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-                .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName())
-                // give people a moment to finish their sentence
-                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
-                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L);
+                .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
         if (Build.VERSION.SDK_INT >= 33) intent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, commands.words());
         lastPartial = "";
         listening = true;
@@ -314,14 +320,7 @@ public class MainActivity extends Activity {
             report("hearing you (" + service + ")");
         }
 
-        @Override
-        public void onRmsChanged(float level) {
-            long now = System.currentTimeMillis();
-            if (now - levelSent < 120) return;
-            levelSent = now;
-            js("window.__level&&__level(" + Math.max(0f, Math.min(1f, level / 10f)) + ")");
-        }
-
+        @Override public void onRmsChanged(float level) { }
         @Override public void onBufferReceived(byte[] buffer) { }
         @Override
         public void onEndOfSpeech() {

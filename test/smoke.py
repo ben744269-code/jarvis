@@ -74,6 +74,21 @@ for phrase in SPOKEN:
     check("spoken: " + phrase, f"Voice.local({json.dumps(phrase)}, control) !== null")
 check("misheard name", "Voice.fixWake('hey charvis open youtube') === 'Jarvis open youtube'")
 check("best guess is used", "Voice.pick('open you tube', ['hey jarvis open youtube']) === 'Jarvis open youtube'")
+adb("shell", "rm", "-rf", "/sdcard/Download/Jarvis")
+check("make a folder", "Native.run('create a folder called School').startsWith('Folder School created')")
+check("make a file", "control('create a file called list saying buy milk').includes('saved in Downloads')")
+check("make a new document", "control('make me a new document called plan').includes('saved in Downloads')")
+check("ask for a file name", "Voice.local('create a file', control).startsWith('What shall I call')")
+check("then make it", "Voice.local('groceries', control).includes('groceries.txt saved')")
+check("AI-written file is saved", "Native.saveFile('letter.txt','Dear sir').includes('saved in Downloads')")
+made = adb("shell", "ls", "/sdcard/Download/Jarvis")
+print(made)
+for wanted in ["School", "list.txt", "plan.txt", "groceries.txt", "letter.txt"]:
+    ok = wanted in made.split()
+    print("PASS" if ok else "FAIL", "on the phone:", wanted)
+    if not ok:
+        failed.append(wanted)
+assert "buy milk" in adb("shell", "cat", "/sdcard/Download/Jarvis/list.txt")
 check("no script errors", "errors.length===0 || (console.log(errors.join(' | ')), false)")
 
 js("Native.backupScreen()")

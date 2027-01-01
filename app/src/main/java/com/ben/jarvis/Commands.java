@@ -12,11 +12,15 @@ import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.media.AudioManager;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
 import android.os.BatteryManager;
 import android.provider.AlarmClock;
 import android.provider.ContactsContract;
 import android.provider.DocumentsContract;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
@@ -36,6 +40,7 @@ class Commands {
     private String waitingForFolder, waitingForContacts;
     private Map<String, ResolveInfo> installed;
     private long listedAt;
+    private ArrayList<String> expected;
 
     Commands(MainActivity app) {
         this.app = app;
@@ -56,9 +61,9 @@ class Commands {
                 .replaceFirst("(?i)^(please |can you |could you )+", "").replaceFirst("(?i) please$", "");
         Matcher m;
         try {
-            if ((m = match("(?:create|make|add) (?:a |an )?(?:new )?folder(?: called| named)? (.+)", c)) != null)
+            if ((m = match("(?:create|make|add|generate) (?:me )?(?:a |an )?(?:new )?folder(?: called| named)? (.+)", c)) != null)
                 return create(c, m.group(1), null);
-            if ((m = match("(?:create|make|write) (?:a |an )?(?:new )?file(?: called| named)? (.+?)(?: (?:saying|that says|with) (.+))?", c)) != null)
+            if ((m = match("(?:create|make|write|generate|save) (?:me )?(?:a |an )?(?:new )?(?:blank |empty )?(?:text |word )?(?:file|document)(?: called| named)? (.+?)(?: (?:saying|that says|with|containing) (.+))?", c)) != null)
                 return create(c, m.group(1), m.group(2) == null ? "" : m.group(2));
             if ((m = match("(?:open|launch|start) (.+)", c)) != null) return open(m.group(1));
             if ((m = match("(?:call|dial|phone) (.+)", c)) != null) return phone(c, m.group(1), null);
@@ -164,6 +169,7 @@ class Commands {
 
     /** Words the recogniser should expect: the assistant's name and the installed apps. */
     ArrayList<String> words() {
+        if (expected != null && System.currentTimeMillis() - listedAt < 600000) return expected;
         ArrayList<String> list = new ArrayList<>();
         list.add("Jarvis");
         list.add("Hey Jarvis");
@@ -172,6 +178,7 @@ class Commands {
             if (list.size() >= 60) break;
             list.add("open " + info.loadLabel(pm));
         }
+        expected = list;
         return list;
     }
 
@@ -188,14 +195,42 @@ class Commands {
     }
 
     /** content == null makes a folder, otherwise a text file. */
+    private static String cleanName(String name) {
+        return name.replaceAll("[\\\\/:*?\"<>|]", "").trim().replaceFirst("^\\.+", "").trim();
+    }
+
+    /** Android 11 and later let an app make its own things in Downloads without asking. */
+    private String createInDownloads(String name, String content) throws Exception {
+        String clean = cleanName(name);
+        if (clean.isEmpty()) return "I need a name for that, sir.";
+        File home = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Jarvis");
+        if (!home.isDirectory() && !home.mkdirs()) return "I couldn't reach your Downloads folder, sir.";
+        if (content == null) {
+            File folder = new File(home, clean);
+            if (!folder.isDirectory() && !folder.mkdirs()) return "I couldn't create that folder, sir.";
+            return "Folder " + clean + " created in Downloads, Jarvis, sir.";
+        }
+        int dot = clean.lastIndexOf('.');
+        String base = dot > 0 ? clean.substring(0, dot) : clean;
+        String ending = dot > 0 ? clean.substring(dot) : ".txt";
+        File file = new File(home, base + ending);
+        // never write over something that is already there
+        for (int n = 2; file.exists(); n++) file = new File(home, base + " " + n + ending);
+        try (OutputStream out = new FileOutputStream(file)) {
+            out.write(content.getBytes(StandardCharsets.UTF_8));
+        }
+        return "File " + file.getName() + " saved in Downloads, Jarvis, sir.";
+    }
+
     private String create(String command, String name, String content) throws Exception {
+        if (Build.VERSION.SDK_INT >= 30) return createInDownloads(name, content);
         String saved = store.getString("folder", null);
         if (saved == null) {
             waitingForFolder = command;
             app.chooseFolder();
             return "Choose where I may keep your files, sir.";
         }
-        String clean = name.replaceAll("[\\\\/:*?\"<>|]", "").trim();
+        String clean = cleanName(name);
         if (clean.isEmpty()) return "I need a name for that, sir.";
         Uri tree = Uri.parse(saved);
         Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
@@ -212,7 +247,7 @@ class Commands {
 
     String save(String name, String content) {
         try {
-            if (store.getString("folder", null) == null) {
+            if (Build.VERSION.SDK_INT < 30 && store.getString("folder", null) == null) {
                 app.chooseFolder();
                 return "Choose a folder, sir, then tap Save again.";
             }

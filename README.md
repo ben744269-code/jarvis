@@ -33,3 +33,6 @@ If Android ever says "App not installed", uninstall Jarvis once and install the 
 ## Punjabi
 Say "speak Punjabi", or choose it under Menu, Voice, Listening language. Say "ਅੰਗਰੇਜ਼ੀ ਬੋਲੋ" to go back.
 Punjabi commands live in `app/src/main/assets/punjabi.js` (Gurmukhi script).
+
+## Files
+On Android 11 and later, files and folders are made in Downloads, in a folder named Jarvis.

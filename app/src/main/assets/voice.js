@@ -47,6 +47,8 @@
     [/^open(?: an? app| something)?$/i,"open ","Which app, sir?"],
     [/^(?:set |start )?(?:a )?timer$/i,"set a timer for ","For how long, sir?"],
     [/^(?:search|google)(?: for)?(?: something)?$/i,"search ","What shall I search for?"],
+    [/^(?:create|make|generate|save)(?: me)?(?: a| an)?(?: new)?(?: text)? (?:file|document)$/i,"create a file called ","What shall I call the file, sir?"],
+    [/^(?:create|make|add)(?: me)?(?: a| an)?(?: new)? folder$/i,"create a folder called ","What shall I call the folder, sir?"],
     [/^add (?:a )?task$/i,"add task ","What is the task, sir?"],
     [/^(?:take|add|make) (?:a )?note$/i,"note that ","What shall I note?"]
   ];
@@ -70,7 +72,7 @@
         else if(last.kind==="volume"&&/^(more|even more|a (?:bit|little) more|higher|lower)$/i.test(t))t=/lower/i.test(t)?"volume down":last.text;
       }
       // "turn on the flashlight and open YouTube"; never split words that are being saved or sent
-      const parts=/^(text|message|send|tell|note|remember|remind|add|create|write|search|google)\b/i.test(t)?[t]:t.split(/\s+(?:and then|then|and)\s+(?=(?:open|turn|set|call|volume|start|switch)\b)/i);
+      const parts=/^(text|message|send|tell|note|remember|remind|add|create|make|generate|save|write|search|google)\b/i.test(t)?[t]:t.split(/\s+(?:and then|then|and)\s+(?=(?:open|turn|set|call|volume|start|switch)\b)/i);
       const replies=[];
       for(const part of parts){
         const reply=run(part);

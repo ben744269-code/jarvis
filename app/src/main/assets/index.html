@@ -239,7 +239,7 @@ function speak(t){
   speechSynthesis.cancel();
   const run=++speechRun;
   const clean=t.replace(/https?:\S+/g,"").replace(/[*#_`]/g,"").slice(0,1800);
-  const parts=clean.match(/[^.!?\n]{1,180}[.!?]*\s*/g)||[clean];
+  const parts=[clean];
   const v=speechSynthesis.getVoices();
   const voice=v.find(x=>x.name===cfg.voice)||v.find(x=>/en.GB/i.test(x.lang))||null;
   const done=()=>{if(run!==speechRun)return;speaking=false;lastSaidAt=Date.now();if(cfg.followUp)awake=Date.now()+30000;mode()};
@@ -506,7 +506,7 @@ const NUMS={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:1
 function tidy(q){
   let t=q.trim().replace(/[.?!,]+$/,"").replace(/^(?:(?:please|can you|could you|would you|will you|go ahead and|i want you to|i need you to|hey|okay|ok|now)[ ,]+)+/i,"");
   // keep every word of anything that gets saved or sent
-  if(!/^(note|take a note|add a note|new note|remember|remind|text|message|send|write|add (a )?task|new task)\b/i.test(t))t=t.replace(/(?:[ ,]+(?:please|for me|right now|now|a bit|a little|sir|jarvis|thanks))+$/i,"");
+  if(!/^(note|take a note|add a note|new note|remember|remind|text|message|send|write|create|make|generate|save|add (a )?task|new task)\b/i.test(t))t=t.replace(/(?:[ ,]+(?:please|for me|right now|now|a bit|a little|sir|jarvis|thanks))+$/i,"");
   t=t.replace(/\b(forty five|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|sixty)(?=[ -](?:second|minute|hour))/gi,w=>NUMS[w.toLowerCase()]);
   t=t.replace(/^(?:set|start|put)(?: a| an)? (\d+)[ -](second|minute|hour)s? timer$/i,"set a timer for $1 $2s");
   t=t.replace(/^(?:turn|switch) (?:the )?(flashlight|torch) (on|off)$/i,"turn $2 the $1").replace(/^switch (on|off) /i,"turn $1 ");
@@ -577,7 +577,7 @@ function control(q){
   if(/^(what time is it|what s the time|whats the time|time)$/.test(n))return "It is "+new Date().toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})+", sir.";
   if(/^what(s| is)? (the |today s |todays )?date( today)?$/.test(n))return "Today is "+new Date().toLocaleDateString([],{weekday:"long",month:"long",day:"numeric"})+".";
   const said=q.trim().replace(/[.?!]+$/,"").replace(/^(please |can you |could you )+/i,"");
-  if(/^(open|launch|call|dial|phone|text|message|send a (text|message) to)\s|^(create|make|add)( a| an)?( new)? (folder|file)\b|^write( a)? file\b|timer|volume|louder|quieter|flashlight|torch/i.test(said)||(!Native.hasKey()&&/^(search|google)\b/i.test(said))){
+  if(/^(open|launch|call|dial|phone|text|message|send a (text|message) to)\s|^(create|make|add|generate|save|write)( me)?( a| an)?( new| blank| empty)?( text| word)? (folder|file|document)\b(?! (about|on|for|of)\b)|timer|volume|louder|quieter|flashlight|torch/i.test(said)||(!Native.hasKey()&&/^(search|google)\b/i.test(said))){
     const answer=Native.run(said);
     if(answer!==null)return answer;
   }
@@ -625,7 +625,7 @@ Allowed actions:
 {"type":"command","phrase":"trigger words","run":"what to do when said"}
 {"type":"move","id":"file id","folder":"folder name"}
 {"type":"rename","id":"file id","name":"new name"}
-{"type":"file","name":"letter.txt","content":"..."}  (shows a save button)`;
+{"type":"file","name":"letter.txt","content":"..."}  (saved into the phone's Downloads, Jarvis folder; give the full content)`;
 }
 async function ask(q){
   if(busy){queued=q;status("Got it. That’s next.");return}
@@ -639,6 +639,7 @@ async function ask(q){
   if(pendingDelete&&/^(yes|confirm|delete it|go ahead)\b/i.test(q)){const id=pendingDelete;pendingDelete=null;await remove(id);add("jarvis","Gone, sir.");speak("Gone, sir.");return}
   if(pendingDelete&&/^(no|cancel|keep)\b/i.test(q)){pendingDelete=null;add("jarvis","I'll keep it, sir.");speak("I'll keep it, sir.");return}
   if(!sample){add("jarvis","I'm still starting up, sir. Try again in a moment.");return}
+  if(!Native.hasKey()&&/\b(create|make|generate|write)\b.*\b(file|document)\b/i.test(q)){const m="Writing the content needs an AI key, sir. Or tell me what to put: create a file called list saying buy milk.";add("jarvis",m);speak(m);return}
   if(!Native.hasKey()){const m=Punjabi.has(q)||Punjabi.active()?"ਇਸ ਦਾ ਜਵਾਬ ਦੇਣ ਲਈ ਮੈਨੂੰ AI ਕੁੰਜੀ ਚਾਹੀਦੀ ਹੈ ਜੀ।":"I can't answer that one without an AI key, sir. Say “help” for what I can do.";add("jarvis",m);speak(m);return}
   const nq=norm(q),found=items.find(x=>x.kind==="file"&&nq.includes(norm(x.text.replace(/\.\w+$/,""))));
   const src=/\binstagram\b/i.test(q)?newestIn("Instagram"):/\b(bank|balance|statement|transactions?|spend|spent)\b/i.test(q)?newestIn("Bank"):null;
@@ -672,7 +673,12 @@ async function ask(q){
       else if(a.type==="command"&&a.phrase&&a.run&&norm(String(a.phrase)))await save({id:newId(),kind:"command",phrase:String(a.phrase).slice(0,80),run:String(a.run).slice(0,500),text:`“${a.phrase}” → ${a.run}`.slice(0,600)});
       else if((a.type==="move"&&a.folder)||(a.type==="rename"&&a.name)){const f=items.find(x=>x.id===a.id&&x.kind==="file");if(f)await save(a.type==="move"?{...f,folder:String(a.folder).slice(0,40)}:{...f,text:String(a.name).slice(0,100)})}
       else if(a.type==="open"&&/^https:\/\//.test(a.url))buttons.push({type:"open",url:String(a.url),label:String(a.label||"Open")});
-      else if(a.type==="file"&&a.content)buttons.push({type:"file",name:String(a.name||"jarvis.txt").replace(/[^\w. -]/g,""),content:String(a.content)});
+      else if(a.type==="file"&&a.content){
+        const name=String(a.name||"jarvis.txt").replace(/[^\p{L}\p{M}\p{N}_. -]/gu,""),content=String(a.content);
+        // asked for a file: save it straight away; otherwise offer a button
+        if(/\b(create|make|generate|save|write)\b/i.test(q)&&/\b(file|document)\b/i.test(q))r.say=Native.saveFile(name,content);
+        else buttons.push({type:"file",name,content});
+      }
     }
     const say=String(r.say||"Done.");
     busy=false;add("jarvis",say,buttons);if(!queued)speak(say);
@@ -854,9 +860,7 @@ deco();render();look();orb();tick();setTimeout(boot,0);setInterval(tick,5000);
 
 window.__say=t=>{if(t){add("jarvis",t);speak(t)}};
 window.__diag=t=>{$("#diag").textContent="Mic check: "+t};
-// the ring swells with your voice, so you can see it hearing you
-window.__level=v=>{$("#core").style.scale=1+v*.06};
-window.__end=()=>{__level(0);if(!speaking&&!busy)status("Got it, one moment…")};
+window.__end=()=>{if(!speaking&&!busy)status("Got it, one moment…")};
 window.__back=()=>{
   if(!$("#sheet").hidden){$("#sheet").hidden=true;return true}
   if(!$("#holo").hidden){$("#holo").hidden=true;camOff();return true}
