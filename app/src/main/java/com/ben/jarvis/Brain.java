@@ -46,7 +46,7 @@ class Brain {
                     .put("generationConfig", config);
             HttpURLConnection http = (HttpURLConnection) new URL(URL_TEXT).openConnection();
             http.setConnectTimeout(15000);
-            http.setReadTimeout(60000);
+            http.setReadTimeout(25000);
             http.setDoOutput(true);
             http.setRequestProperty("Content-Type", "application/json");
             http.setRequestProperty("x-goog-api-key", key);

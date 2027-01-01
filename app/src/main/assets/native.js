@@ -12,7 +12,7 @@
   Object.defineProperty(window,"speechSynthesis",{value:synth,configurable:true});
   window.__tts=(id,what)=>{const u=utterances[id];if(!u)return;if(what==="start")u.onstart&&u.onstart();else{delete utterances[id];what==="end"?u.onend&&u.onend():u.onerror&&u.onerror({error:"synthesis-failed"})}};
   window.__voices=()=>{voiceList=null;synth.onvoiceschanged&&synth.onvoiceschanged()};
-  window.__final=t=>finalCb&&finalCb({text:t});
+  window.__final=(t,others)=>finalCb&&finalCb({text:t,alternatives:others||[]});
   window.__partial=t=>partialCb&&partialCb({text:t});
   window.__mic=(on,reason)=>stateCb&&stateCb({state:on?"listening":"idle",reason});
   window.__ai=(id,ok,text)=>{const w=waiting[id];if(!w)return;delete waiting[id];ok?w.yes(text):w.no({code:"app",message:text})};

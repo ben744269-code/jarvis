@@ -68,6 +68,12 @@ check("no key answers at once", "ask('why is the sky blue').then(()=>!busy && ch
 PUNJABI = ["ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ", "ਸਮਾਂ ਕੀ ਹੋਇਆ ਹੈ", "ਅੱਜ ਕੀ ਤਾਰੀਖ਼ ਹੈ", "ਬੈਟਰੀ ਕਿੰਨੀ ਹੈ", "ਮੇਰੇ ਕੰਮ ਦੱਸੋ"]
 for phrase in PUNJABI:
     check("Punjabi: " + phrase, f"/[\\u0A00-\\u0A7F]/.test(Punjabi.handle({json.dumps(phrase)})||'')")
+SPOKEN = ["give mum a call", "take me to youtube", "half an hour timer", "set a timer", "ten minutes",
+          "turn on the flashlight", "turn it off", "do that again", "volume up and turn on the flashlight"]
+for phrase in SPOKEN:
+    check("spoken: " + phrase, f"Voice.local({json.dumps(phrase)}, control) !== null")
+check("misheard name", "Voice.fixWake('hey charvis open youtube') === 'Jarvis open youtube'")
+check("best guess is used", "Voice.pick('open you tube', ['hey jarvis open youtube']) === 'Jarvis open youtube'")
 check("no script errors", "errors.length===0 || (console.log(errors.join(' | ')), false)")
 
 js("Native.backupScreen()")

@@ -63,7 +63,15 @@ public class MainActivity extends Activity {
     };
     private volatile boolean speaking;
     private String language = "";
-    private String voiceName;
+    private String voiceName, lastPartial = "", utterance = "";
+    private long levelSent;
+    private int stumbles;
+    /** If the voice engine never says it finished, open the mic again anyway. */
+    private final Runnable speechOver = () -> {
+        speaking = false;
+        js("__tts(" + JSONObject.quote(utterance) + ",'end')");
+        schedule(100);
+    };
     private String service = "phone default";
     private boolean sound;
     /** Some voice services stop answering without any error; start them again. */
@@ -166,6 +174,13 @@ public class MainActivity extends Activity {
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         if (!language.isEmpty()) intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName())
+                // give people a moment to finish their sentence
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L);
+        if (Build.VERSION.SDK_INT >= 33) intent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, commands.words());
+        lastPartial = "";
         listening = true;
         sound = false;
         main.postDelayed(noAnswer, 8000);
@@ -206,9 +221,19 @@ public class MainActivity extends Activity {
     }
 
     private class Ears implements RecognitionListener {
-        private String first(Bundle results) {
+        private ArrayList<String> guesses(Bundle results) {
             ArrayList<String> words = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-            return words == null || words.isEmpty() ? "" : words.get(0);
+            return words == null ? new ArrayList<>() : words;
+        }
+
+        private String first(Bundle results) {
+            ArrayList<String> words = guesses(results);
+            return words.isEmpty() ? "" : words.get(0);
+        }
+
+        private void deliver(String text, JSONArray others) {
+            lastPartial = "";
+            js("__final(" + quote(text) + "," + others + ")");
         }
 
         @Override
@@ -216,15 +241,21 @@ public class MainActivity extends Activity {
             main.removeCallbacks(noAnswer);
             listening = false;
             failures = 0;
+            stumbles = 0;
             String text = first(results);
-            if (!text.isEmpty()) js("__final(" + quote(text) + ")");
-            schedule(100);
+            if (text.isEmpty()) text = lastPartial;
+            if (!text.isEmpty()) deliver(text, new JSONArray(guesses(results)));
+            schedule(50);
         }
 
         @Override
         public void onPartialResults(Bundle partial) {
             String text = first(partial);
-            if (!text.isEmpty()) js("__partial(" + quote(text) + ")");
+            if (text.isEmpty()) return;
+            lastPartial = text;
+            main.removeCallbacks(noAnswer);
+            main.postDelayed(noAnswer, 15000);
+            js("__partial(" + quote(text) + ")");
         }
 
         @Override
@@ -232,6 +263,19 @@ public class MainActivity extends Activity {
             main.removeCallbacks(noAnswer);
             listening = false;
             boolean quiet = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
+            // the recogniser heard words and then gave up: use what it heard
+            if (!lastPartial.isEmpty() && error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                deliver(lastPartial, new JSONArray());
+                stopRecognizer();
+                schedule(100);
+                return;
+            }
+            // 5, 8 and 11: the service tripped over the last session; a fresh one fixes it at once
+            if ((error == 5 || error == 8 || error == 11) && ++stumbles <= 3) {
+                stopRecognizer();
+                schedule(300);
+                return;
+            }
             if (!quiet) report("voice input problem (" + service + ", code " + error + ")");
             else if (sound) report("heard sound but no words (" + service + ")");
             if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
@@ -261,6 +305,7 @@ public class MainActivity extends Activity {
         @Override
         public void onReadyForSpeech(Bundle params) {
             main.removeCallbacks(noAnswer);
+            main.postDelayed(noAnswer, 20000);
         }
 
         @Override
@@ -269,9 +314,22 @@ public class MainActivity extends Activity {
             report("hearing you (" + service + ")");
         }
 
-        @Override public void onRmsChanged(float level) { }
+        @Override
+        public void onRmsChanged(float level) {
+            long now = System.currentTimeMillis();
+            if (now - levelSent < 120) return;
+            levelSent = now;
+            js("window.__level&&__level(" + Math.max(0f, Math.min(1f, level / 10f)) + ")");
+        }
+
         @Override public void onBufferReceived(byte[] buffer) { }
-        @Override public void onEndOfSpeech() { }
+        @Override
+        public void onEndOfSpeech() {
+            main.removeCallbacks(noAnswer);
+            main.postDelayed(noAnswer, 6000);
+            js("window.__end&&__end()");
+        }
+
         @Override public void onEvent(int type, Bundle params) { }
     }
 
@@ -293,8 +351,16 @@ public class MainActivity extends Activity {
             finished(id, "error");
         }
 
+        @Override
+        public void onStop(String id, boolean interrupted) {
+            finished(id, "end");
+        }
+
         private void finished(String id, String how) {
             main.post(() -> {
+                // a sentence that was cut off must not open the mic over the next one
+                if (!id.equals(utterance)) return;
+                main.removeCallbacks(speechOver);
                 speaking = false;
                 js("__tts(" + quote(id) + ",'" + how + "')");
                 schedule(250);
@@ -347,6 +413,8 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         visible = true;
+        failures = 0;
+        stumbles = 0;
         schedule(500);
     }
 
@@ -469,7 +537,10 @@ public class MainActivity extends Activity {
                     return;
                 }
                 speaking = true;
+                utterance = id;
                 stopRecognizer();
+                main.removeCallbacks(speechOver);
+                main.postDelayed(speechOver, 5000 + (long) (text.length() * 150 / Math.max(0.5f, rate)));
                 // changing voice is slow on many phones, so only do it when it changes
                 boolean punjabi = text.matches("(?s).*[\\u0A00-\\u0A7F].*");
                 String wanted = punjabi ? "punjabi" : name;
@@ -501,6 +572,8 @@ public class MainActivity extends Activity {
         public void stopSpeech() {
             main.post(() -> {
                 waitingSpeech = null;
+                utterance = "";
+                main.removeCallbacks(speechOver);
                 if (voice != null) voice.stop();
                 if (speaking) {
                     speaking = false;

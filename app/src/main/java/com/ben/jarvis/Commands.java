@@ -20,6 +20,7 @@ import android.provider.DocumentsContract;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -128,11 +129,50 @@ class Commands {
                 bestScore = score;
             }
         }
+        // a slightly misheard name, such as "spotted fly" for Spotify
+        if (best == null && target.length() >= 5) {
+            int closest = target.length() >= 8 ? 3 : 2;
+            for (Map.Entry<String, ResolveInfo> entry : apps(pm).entrySet()) {
+                int apart = distance(entry.getKey(), target);
+                if (apart < closest) {
+                    best = entry.getValue();
+                    closest = apart;
+                }
+            }
+        }
         if (best == null) return null;
         Intent start = pm.getLaunchIntentForPackage(best.activityInfo.packageName);
         if (start == null) return "That app won't open, sir.";
         app.startActivity(start);
         return "Opening " + best.loadLabel(pm) + ".";
+    }
+
+    private static int distance(String a, String b) {
+        int[] row = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) row[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            int previous = row[0];
+            row[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int keep = row[j];
+                row[j] = Math.min(Math.min(row[j] + 1, row[j - 1] + 1), previous + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1));
+                previous = keep;
+            }
+        }
+        return row[b.length()];
+    }
+
+    /** Words the recogniser should expect: the assistant's name and the installed apps. */
+    ArrayList<String> words() {
+        ArrayList<String> list = new ArrayList<>();
+        list.add("Jarvis");
+        list.add("Hey Jarvis");
+        PackageManager pm = app.getPackageManager();
+        for (ResolveInfo info : apps(pm).values()) {
+            if (list.size() >= 60) break;
+            list.add("open " + info.loadLabel(pm));
+        }
+        return list;
     }
 
     /** Reading every app's name takes a moment, so the list is kept for a minute. */

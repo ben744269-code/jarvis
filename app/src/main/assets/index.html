@@ -3,6 +3,7 @@
 <style>:root{color-scheme:dark}body{margin:0;font-size:14px}[hidden]{display:none!important}#full{display:none}</style>
 <script src="native.js"></script>
 <script src="punjabi.js"></script>
+<script src="voice.js"></script>
 <title>Jarvis</title>
 <meta name="claude:search" content="A personal voice assistant for the phone, styled after Iron Man's Jarvis. Talk or type, say Hey Jarvis, keep tasks, reminders, notes and memories. Dark screen with a blue animated core.">
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -509,6 +510,7 @@ function tidy(q){
   t=t.replace(/\b(forty five|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|sixty)(?=[ -](?:second|minute|hour))/gi,w=>NUMS[w.toLowerCase()]);
   t=t.replace(/^(?:set|start|put)(?: a| an)? (\d+)[ -](second|minute|hour)s? timer$/i,"set a timer for $1 $2s");
   t=t.replace(/^(?:turn|switch) (?:the )?(flashlight|torch) (on|off)$/i,"turn $2 the $1").replace(/^switch (on|off) /i,"turn $1 ");
+  t=Voice.natural(t);
   t=t.replace(/^(?:turn|make) (?:it )?(?:louder)$/i,"louder").replace(/^(?:turn|make) (?:it )?(?:quieter|softer)$/i,"quieter");
   let m;
   if(m=t.match(/^(?:add|put) (.+?) (?:to|on|in) (?:my )?(?:tasks?|to ?do(?: list)?|list)$/i))t="add task "+m[1];
@@ -631,7 +633,8 @@ async function ask(q){
   quick=[];
   const punjabi=Punjabi.handle(q);
   if(punjabi!==null){if(punjabi){add("jarvis",punjabi);speak(punjabi)}return}
-  const done=control(q);
+  // Punjabi that got this far goes to the AI; everything else is tried on the phone first
+  const done=Punjabi.has(q)?control(q):Voice.local(q,control);
   if(done!==null){if(done){add("jarvis",done,quick);speak(done)}return}
   if(pendingDelete&&/^(yes|confirm|delete it|go ahead)\b/i.test(q)){const id=pendingDelete;pendingDelete=null;await remove(id);add("jarvis","Gone, sir.");speak("Gone, sir.");return}
   if(pendingDelete&&/^(no|cancel|keep)\b/i.test(q)){pendingDelete=null;add("jarvis","I'll keep it, sir.");speak("I'll keep it, sir.");return}
@@ -823,7 +826,7 @@ deco();render();look();orb();tick();setTimeout(boot,0);setInterval(tick,5000);
   use("dictation").then(x=>{
     dict=x;
     if(!x){note="Voice input isn't available. You can type.";mode();return}
-    x.onFinal(e=>{$("#diag").textContent="";heard(e.text)});
+    x.onFinal(e=>{$("#diag").textContent="";heard(Voice.pick(e.text,e.alternatives))});
     x.onPartial(e=>{
       if(speaking&&/^(stop|quiet)\b|\b(hey jarvis|jarvis stop)\b/i.test(e.text.trim())&&!lastSaid.includes(norm(e.text))){hush();chime();awake=Date.now()+30000}
       if(e.text&&!speaking)status("Hearing: "+e.text);
@@ -851,6 +854,9 @@ deco();render();look();orb();tick();setTimeout(boot,0);setInterval(tick,5000);
 
 window.__say=t=>{if(t){add("jarvis",t);speak(t)}};
 window.__diag=t=>{$("#diag").textContent="Mic check: "+t};
+// the ring swells with your voice, so you can see it hearing you
+window.__level=v=>{$("#core").style.scale=1+v*.06};
+window.__end=()=>{__level(0);if(!speaking&&!busy)status("Got it, one moment…")};
 window.__back=()=>{
   if(!$("#sheet").hidden){$("#sheet").hidden=true;return true}
   if(!$("#holo").hidden){$("#holo").hidden=true;camOff();return true}
