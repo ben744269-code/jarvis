@@ -29,3 +29,7 @@ Jarvis listens only while it is on screen. You press call or send yourself.
 ## Updating the app
 New builds install over the old one because they share one signing key, kept in the build cache.
 If Android ever says "App not installed", uninstall Jarvis once and install the new file.
+
+## Punjabi
+Say "speak Punjabi", or choose it under Menu, Voice, Listening language. Say "ਅੰਗਰੇਜ਼ੀ ਬੋਲੋ" to go back.
+Punjabi commands live in `app/src/main/assets/punjabi.js` (Gurmukhi script).

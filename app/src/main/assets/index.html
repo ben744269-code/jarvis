@@ -2,6 +2,7 @@
 <meta charset="utf-8">
 <style>:root{color-scheme:dark}body{margin:0;font-size:14px}[hidden]{display:none!important}#full{display:none}</style>
 <script src="native.js"></script>
+<script src="punjabi.js"></script>
 <title>Jarvis</title>
 <meta name="claude:search" content="A personal voice assistant for the phone, styled after Iron Man's Jarvis. Talk or type, say Hey Jarvis, keep tasks, reminders, notes and memories. Dark screen with a blue animated core.">
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -228,7 +229,7 @@ function mode(){
 }
 
 /* ---------- voice out ---------- */
-const norm=t=>t.toLowerCase().replace(/[^\p{L}\p{N} ]/gu,"").replace(/\s+/g," ").trim();
+const norm=t=>t.toLowerCase().replace(/[^\p{L}\p{M}\p{N} ]/gu,"").replace(/\s+/g," ").trim();
 let speechRun=0,current=null;
 function speak(t){
   lastSaid=norm(t);lastSaidAt=Date.now();
@@ -306,14 +307,14 @@ function echo(n){
 }
 function heard(t){
   t=t.trim();const n=norm(t);if(!n)return;
-  const wake=t.match(WAKE);
-  if(/^((hey )?jarvis )?(stop|quiet|enough|cancel|wait)( jarvis| talking| please)?$/.test(n)){queued=null;if(speaking){hush();chime()}awake=Date.now()+30000;return}
+  const wake=t.match(WAKE)||t.match(Punjabi.wake);
+  if(Punjabi.stop(t)||/^((hey )?jarvis )?(stop|quiet|enough|cancel|wait)( jarvis| talking| please)?$/.test(n)){queued=null;if(speaking){hush();chime()}awake=Date.now()+30000;return}
   if(!wake&&echo(n))return; // its own voice coming back through the mic
   const rest=wake?t.slice(wake.index+wake[0].length).trim():t;
   const open=!$("#sheet").hidden||!$("#holo").hidden;
   if(!(wake||speaking||busy||cfg.all||open||Date.now()<awake)){status(`Heard “${t.slice(0,60)}”. Say “Hey Jarvis” first.`);return}
   if(speaking)hush();
-  if(!rest){chime();awake=Date.now()+30000;add("jarvis","Sir?");speak("Sir?");return}
+  if(!rest){const yes=Punjabi.active()?"ਜੀ?":"Sir?";chime();awake=Date.now()+30000;add("jarvis",yes);speak(yes);return}
   if(wake)chime();
   awake=0;ask(rest);
 }
@@ -595,7 +596,7 @@ function control(q){
 function prompt(q,search){
   const data=items.filter(x=>x.kind!=="chat"&&x.kind!=="apps").slice(-80).map(({id,kind,text,done,at,folder})=>({id,kind,text,done,at,folder}));
   const cmd=items.find(x=>x.kind==="command"&&(" "+norm(q)+" ").includes(" "+norm(x.phrase)+" "));
-  return `You are JARVIS, the user's personal butler, speaking through an Android app. Talk like a warm, unflappable English butler: courteous, natural, with a light dry wit now and then. Replies are spoken aloud, so answer in one or two short sentences, under 30 words, unless asked to explain or write something long. Lead with the answer. No lists, no markdown, no "as an AI", no "Great question", no summing up, no offering further help. Typical phrasing: "Very good, sir.", "Right away.", "Consider it noted.", "I'm afraid that's beyond me, sir." Address the user by their saved name, else "sir". Reply in the user's language.
+  return `You are JARVIS, the user's personal butler, speaking through an Android app. Talk like a warm, unflappable English butler: courteous, natural, with a light dry wit now and then. Replies are spoken aloud, so answer in one or two short sentences, under 30 words, unless asked to explain or write something long. Lead with the answer. No lists, no markdown, no "as an AI", no "Great question", no summing up, no offering further help. Typical phrasing: "Very good, sir.", "Right away.", "Consider it noted.", "I'm afraid that's beyond me, sir." Address the user by their saved name, else "sir". Reply in the user's language. ${Punjabi.active()?"The user is speaking Punjabi: reply in Punjabi, in Gurmukhi script.":""}
 You cannot control the phone, install things, change volume, take screenshots, run commands, or send messages by yourself. You CAN prepare a call or a message: the page shows a button and the user taps it, then presses send or call. Numbers come only from saved contacts or what the user just said; never invent one, ask instead. Use international format (Philippines 09xx becomes +639xx). Never say it was sent or called. To open an app, use "open" with its official https link (YouTube, Maps, Facebook, Spotify and so on). Reminders ring only while this page is open. Say so plainly if relevant; never claim an action you did not put in "actions".${search?" Use web search for current facts.":""}
 Now: ${new Date().toString()}
 Saved data: ${JSON.stringify(data)}${doc?`
@@ -628,12 +629,14 @@ async function ask(q){
   if(busy){queued=q;status("Got it. That’s next.");return}
   hush();add("me",q);
   quick=[];
+  const punjabi=Punjabi.handle(q);
+  if(punjabi!==null){if(punjabi){add("jarvis",punjabi);speak(punjabi)}return}
   const done=control(q);
   if(done!==null){if(done){add("jarvis",done,quick);speak(done)}return}
   if(pendingDelete&&/^(yes|confirm|delete it|go ahead)\b/i.test(q)){const id=pendingDelete;pendingDelete=null;await remove(id);add("jarvis","Gone, sir.");speak("Gone, sir.");return}
   if(pendingDelete&&/^(no|cancel|keep)\b/i.test(q)){pendingDelete=null;add("jarvis","I'll keep it, sir.");speak("I'll keep it, sir.");return}
   if(!sample){add("jarvis","I'm still starting up, sir. Try again in a moment.");return}
-  if(!Native.hasKey()){const m="I can't answer that one without an AI key, sir. Say “help” for what I can do.";add("jarvis",m);speak(m);return}
+  if(!Native.hasKey()){const m=Punjabi.has(q)||Punjabi.active()?"ਇਸ ਦਾ ਜਵਾਬ ਦੇਣ ਲਈ ਮੈਨੂੰ AI ਕੁੰਜੀ ਚਾਹੀਦੀ ਹੈ ਜੀ।":"I can't answer that one without an AI key, sir. Say “help” for what I can do.";add("jarvis",m);speak(m);return}
   const nq=norm(q),found=items.find(x=>x.kind==="file"&&nq.includes(norm(x.text.replace(/\.\w+$/,""))));
   const src=/\binstagram\b/i.test(q)?newestIn("Instagram"):/\b(bank|balance|statement|transactions?|spend|spent)\b/i.test(q)?newestIn("Bank"):null;
   const pick=found||src;
@@ -742,7 +745,7 @@ function sheet(){
     for(const x of (window.speechSynthesis?speechSynthesis.getVoices():[]).filter(x=>/^(en|fil|tl)/i.test(x.lang)))sel.append(new Option(x.name+" ("+x.lang+")",x.name));
     sel.value=cfg.voice;sel.onchange=()=>{cfg.voice=sel.value;keep();speak("At your service, sir.")};v.append(field("Voice",sel));
     for(const [n,k,lo,hi] of [["Speed","rate",.6,1.6],["Pitch","pitch",.5,1.5]]){const r=el("input");r.type="range";r.min=lo;r.max=hi;r.step=.05;r.value=cfg[k];r.onchange=()=>{cfg[k]=+r.value;keep();speak("This is how I sound, sir.")};v.append(field(n,r))}
-    const lang=el("select");for(const [k,t] of [["","Automatic"],["en-US","English (US)"],["en-PH","English (Philippines)"],["fil-PH","Filipino"]])lang.append(new Option(t,k));
+    const lang=el("select");for(const [k,t] of [["","Automatic"],["en-US","English (US)"],["en-PH","English (Philippines)"],["fil-PH","Filipino"],["pa-IN","ਪੰਜਾਬੀ (Punjabi)"]])lang.append(new Option(t,k));
     lang.value=cfg.lang;lang.onchange=()=>{cfg.lang=lang.value;keep();userStopped=true;if(dict)dict.stop();status("Language changed. Tap the mic button.")};v.append(field("Listening language",lang));
     toggle("Answer without “Hey Jarvis”","all");
     toggle("Wake chime","chime");toggle("Follow-up without “Hey Jarvis”","followUp");

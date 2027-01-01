@@ -65,6 +65,9 @@ PHRASES = ["what's the time right now", "tell me the time", "what day is it", "h
 for phrase in PHRASES:
     check("understands: " + phrase, f"control({json.dumps(phrase)}) !== null")
 check("no key answers at once", "ask('why is the sky blue').then(()=>!busy && chat.at(-1).text.includes('without an AI key'))")
+PUNJABI = ["ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ", "ਸਮਾਂ ਕੀ ਹੋਇਆ ਹੈ", "ਅੱਜ ਕੀ ਤਾਰੀਖ਼ ਹੈ", "ਬੈਟਰੀ ਕਿੰਨੀ ਹੈ", "ਮੇਰੇ ਕੰਮ ਦੱਸੋ"]
+for phrase in PUNJABI:
+    check("Punjabi: " + phrase, f"/[\\u0A00-\\u0A7F]/.test(Punjabi.handle({json.dumps(phrase)})||'')")
 check("no script errors", "errors.length===0 || (console.log(errors.join(' | ')), false)")
 
 js("Native.backupScreen()")

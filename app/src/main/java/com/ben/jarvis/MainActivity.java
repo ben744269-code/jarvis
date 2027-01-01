@@ -244,7 +244,12 @@ public class MainActivity extends Activity {
                 schedule(100);
             } else {
                 // 12 and 13: the chosen language is not supported or not downloaded
-                if (error == 12 || error == 13) language = "";
+                if (error == 12 || error == 13) {
+                    if (language.startsWith("pa")) {
+                        report("Punjabi listening is not available. Add Punjabi in the Google app, under Voice settings.");
+                    }
+                    language = "";
+                }
                 stopRecognizer();
                 if (++failures == 3) {
                     js("window.status&&status('Voice input keeps failing (code " + error + "). Check your internet and the Google app.',true)");
@@ -466,9 +471,16 @@ public class MainActivity extends Activity {
                 speaking = true;
                 stopRecognizer();
                 // changing voice is slow on many phones, so only do it when it changes
-                if (!name.equals(voiceName)) {
-                    voiceName = name;
-                    voice.setLanguage(java.util.Locale.UK);
+                boolean punjabi = text.matches("(?s).*[\\u0A00-\\u0A7F].*");
+                String wanted = punjabi ? "punjabi" : name;
+                if (!wanted.equals(voiceName)) {
+                    voiceName = wanted;
+                    if (punjabi) {
+                        if (voice.setLanguage(new java.util.Locale("pa", "IN")) < TextToSpeech.LANG_AVAILABLE) {
+                            voiceName = null;
+                            report("no Punjabi voice on this phone. Add it in phone Settings, search Text-to-speech, install voice data.");
+                        }
+                    } else voice.setLanguage(java.util.Locale.UK);
                     try {
                         for (Voice v : voice.getVoices()) if (v.getName().equals(name)) voice.setVoice(v);
                     } catch (Exception ignored) {
