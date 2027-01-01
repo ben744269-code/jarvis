@@ -94,7 +94,7 @@ check("small talk", "control('tell me a joke').length>10")
 check("short command acts early", "Human.complete('Jarvis turn on the flashlight') && !Human.complete('Jarvis set a timer for 1')")
 check("early action works", "Human.heardSoFar('Jarvis what time is it',()=>true,heard); new Promise(r=>setTimeout(()=>r(chat.slice(-2).some(c=>/\\d:\\d\\d/.test(c.text))),900))")
 check("phone command while the AI is busy", "busy=true; ask('what time is it').then(()=>{const ok=/\\d:\\d\\d/.test(chat.at(-1).text); busy=false; return ok})")
-check("AI can work the phone", "phoneActions([{type:'phone',command:'turn on the flashlight'},{type:'phone',command:'add task from the AI'}]).length>5 && items.some(x=>x.text==='from the AI')")
+check("AI can work the phone", "const said=phoneActions([{type:'phone',command:'turn on the flashlight'},{type:'phone',command:'add task from the AI'}]); new Promise(r=>setTimeout(()=>r(said.length>5 && items.some(x=>x.text==='from the AI')),500))")
 check("cancel gives up on the AI", "busy=true; ask('cancel').then(()=>!busy)")
 check("no script errors", "errors.length===0 || (console.log(errors.join(' | ')), false)")
 
