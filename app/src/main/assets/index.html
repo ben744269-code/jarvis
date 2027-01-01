@@ -4,6 +4,7 @@
 <script src="native.js"></script>
 <script src="punjabi.js"></script>
 <script src="voice.js"></script>
+<script src="human.js"></script>
 <title>Jarvis</title>
 <meta name="claude:search" content="A personal voice assistant for the phone, styled after Iron Man's Jarvis. Talk or type, say Hey Jarvis, keep tasks, reminders, notes and memories. Dark screen with a blue animated core.">
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -214,7 +215,7 @@ const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=nu
 let db=null,col=null,sample=null,dict=null,dl=null,canSearch=false;
 let cfg={voiceOn:true,voice:"",rate:.95,pitch:.75,chime:true,followUp:true,awakeScreen:true,chat:false,lang:"",look:"red",readouts:true,sides:false,all:false};
 try{Object.assign(cfg,JSON.parse(localStorage.getItem("jarvis-cfg")))}catch(e){}
-if(cfg.tune!==2)Object.assign(cfg,{tune:2,voice:"",rate:.95,pitch:.75});
+if(cfg.tune!==3)Object.assign(cfg,{tune:3,voice:"",rate:1.05,pitch:.95});
 const keep=()=>{try{localStorage.setItem("jarvis-cfg",JSON.stringify(cfg))}catch(e){}};
 let items=[],chat=[],view="voice",listening=false,busy=false,speaking=false,awake=0,userStopped=false,queued=null,lastSaid="",lastSaidAt=0,audio=null,greeted=false,pendingDelete=null,note="";
 
@@ -241,7 +242,7 @@ function speak(t){
   const clean=t.replace(/https?:\S+/g,"").replace(/[*#_`]/g,"").slice(0,1800);
   const parts=[clean];
   const v=speechSynthesis.getVoices();
-  const voice=v.find(x=>x.name===cfg.voice)||v.find(x=>/en.GB/i.test(x.lang))||null;
+  const voice=v.find(x=>x.name===cfg.voice)||v.find(x=>/en.GB/i.test(x.lang)&&!x.online)||null;
   const done=()=>{if(run!==speechRun)return;speaking=false;lastSaidAt=Date.now();if(cfg.followUp)awake=Date.now()+30000;mode()};
   const next=(i,plain)=>{
     if(run!==speechRun)return;
@@ -315,7 +316,7 @@ function heard(t){
   const open=!$("#sheet").hidden||!$("#holo").hidden;
   if(!(wake||speaking||busy||cfg.all||open||Date.now()<awake)){status(`Heard “${t.slice(0,60)}”. Say “Hey Jarvis” first.`);return}
   if(speaking)hush();
-  if(!rest){const yes=Punjabi.active()?"ਜੀ?":"Sir?";chime();awake=Date.now()+30000;add("jarvis",yes);speak(yes);return}
+  if(!rest){const yes=Punjabi.active()?"ਜੀ?":"Sir?";chime();awake=Date.now()+30000;const warm=Human.say(yes);add("jarvis",warm);speak(warm);return}
   if(wake)chime();
   awake=0;ask(rest);
 }
@@ -517,6 +518,7 @@ function tidy(q){
   return t;
 }
 function small(n){
+  const chatty=Human.chat(n);if(chatty)return chatty;
   if(/^(tell me |what is |whats |what s )?(the )?(current )?time( is it)?( today)?$|^(tell me )?what time (is it|it is)$/.test(n))return "It is "+new Date().toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})+", sir.";
   if(/^(tell me )?(what (is |s )?|whats )?(the |todays |today s )?(date|day)( is it)?( today)?$|^what day is (it|today)( today)?$/.test(n))return "Today is "+new Date().toLocaleDateString([],{weekday:"long",month:"long",day:"numeric"})+".";
   if(/battery/.test(n)&&/^(how|what|whats|check|tell|battery)/.test(n))return battery?"Battery at "+Math.round(battery.level*100)+" percent, sir.":Native.run("battery");
@@ -598,7 +600,7 @@ function control(q){
 function prompt(q,search){
   const data=items.filter(x=>x.kind!=="chat"&&x.kind!=="apps").slice(-80).map(({id,kind,text,done,at,folder})=>({id,kind,text,done,at,folder}));
   const cmd=items.find(x=>x.kind==="command"&&(" "+norm(q)+" ").includes(" "+norm(x.phrase)+" "));
-  return `You are JARVIS, the user's personal butler, speaking through an Android app. Talk like a warm, unflappable English butler: courteous, natural, with a light dry wit now and then. Replies are spoken aloud, so answer in one or two short sentences, under 30 words, unless asked to explain or write something long. Lead with the answer. No lists, no markdown, no "as an AI", no "Great question", no summing up, no offering further help. Typical phrasing: "Very good, sir.", "Right away.", "Consider it noted.", "I'm afraid that's beyond me, sir." Address the user by their saved name, else "sir". Reply in the user's language. ${Punjabi.active()?"The user is speaking Punjabi: reply in Punjabi, in Gurmukhi script.":""}
+  return `You are JARVIS, the user's personal butler, speaking through an Android app. Talk like a warm, unflappable English butler: courteous, natural, with a light dry wit now and then. Replies are spoken aloud, so talk the way a person talks: use contractions, plain everyday words, react to what was said, and vary how you begin. Do not end every reply with "sir". Answer in one or two short sentences, under 30 words, unless asked to explain or write something long. Lead with the answer. No lists, no markdown, no "as an AI", no "Great question", no summing up, no offering further help. Typical phrasing: "Very good, sir.", "Right away.", "Consider it noted.", "I'm afraid that's beyond me, sir." Address the user by their saved name, else "sir". Reply in the user's language. ${Punjabi.active()?"The user is speaking Punjabi: reply in Punjabi, in Gurmukhi script.":""}
 You cannot control the phone, install things, change volume, take screenshots, run commands, or send messages by yourself. You CAN prepare a call or a message: the page shows a button and the user taps it, then presses send or call. Numbers come only from saved contacts or what the user just said; never invent one, ask instead. Use international format (Philippines 09xx becomes +639xx). Never say it was sent or called. To open an app, use "open" with its official https link (YouTube, Maps, Facebook, Spotify and so on). Reminders ring only while this page is open. Say so plainly if relevant; never claim an action you did not put in "actions".${search?" Use web search for current facts.":""}
 Now: ${new Date().toString()}
 Saved data: ${JSON.stringify(data)}${doc?`
@@ -635,7 +637,7 @@ async function ask(q){
   if(punjabi!==null){if(punjabi){add("jarvis",punjabi);speak(punjabi)}return}
   // Punjabi that got this far goes to the AI; everything else is tried on the phone first
   const done=Punjabi.has(q)?control(q):Voice.local(q,control);
-  if(done!==null){if(done){add("jarvis",done,quick);speak(done)}return}
+  if(done!==null){if(done){const warm=Human.say(done);add("jarvis",warm,quick);speak(warm)}return}
   if(pendingDelete&&/^(yes|confirm|delete it|go ahead)\b/i.test(q)){const id=pendingDelete;pendingDelete=null;await remove(id);add("jarvis","Gone, sir.");speak("Gone, sir.");return}
   if(pendingDelete&&/^(no|cancel|keep)\b/i.test(q)){pendingDelete=null;add("jarvis","I'll keep it, sir.");speak("I'll keep it, sir.");return}
   if(!sample){add("jarvis","I'm still starting up, sir. Try again in a moment.");return}
@@ -751,7 +753,7 @@ function sheet(){
     const cb=el("button",null,cfg.chat?"On":"Off");cb.onclick=()=>{cfg.chat=!cfg.chat;keep();render();sheet()};v.append(field("Chat box",cb));
     const test=el("button",null,"Play");test.onclick=()=>speak("At your service, sir. This is my voice.");v.append(field("Test voice",test));
     const sel=el("select");sel.append(new Option("Automatic",""));
-    for(const x of (window.speechSynthesis?speechSynthesis.getVoices():[]).filter(x=>/^(en|fil|tl)/i.test(x.lang)))sel.append(new Option(x.name+" ("+x.lang+")",x.name));
+    for(const x of (window.speechSynthesis?speechSynthesis.getVoices():[]).filter(x=>/^(en|fil|tl)/i.test(x.lang)))sel.append(new Option(x.name+" ("+x.lang+(x.online?", online, most natural":"")+")",x.name));
     sel.value=cfg.voice;sel.onchange=()=>{cfg.voice=sel.value;keep();speak("At your service, sir.")};v.append(field("Voice",sel));
     for(const [n,k,lo,hi] of [["Speed","rate",.6,1.6],["Pitch","pitch",.5,1.5]]){const r=el("input");r.type="range";r.min=lo;r.max=hi;r.step=.05;r.value=cfg[k];r.onchange=()=>{cfg[k]=+r.value;keep();speak("This is how I sound, sir.")};v.append(field(n,r))}
     const lang=el("select");for(const [k,t] of [["","Automatic"],["en-US","English (US)"],["en-PH","English (Philippines)"],["fil-PH","Filipino"],["pa-IN","ਪੰਜਾਬੀ (Punjabi)"]])lang.append(new Option(t,k));
@@ -832,10 +834,13 @@ deco();render();look();orb();tick();setTimeout(boot,0);setInterval(tick,5000);
   use("dictation").then(x=>{
     dict=x;
     if(!x){note="Voice input isn't available. You can type.";mode();return}
-    x.onFinal(e=>{$("#diag").textContent="";heard(Voice.pick(e.text,e.alternatives))});
+    x.onFinal(e=>{Human.cancel();$("#diag").textContent="";heard(Voice.pick(e.text,e.alternatives))});
     x.onPartial(e=>{
       if(speaking&&/^(stop|quiet)\b|\b(hey jarvis|jarvis stop)\b/i.test(e.text.trim())&&!lastSaid.includes(norm(e.text))){hush();chime();awake=Date.now()+30000}
-      if(e.text&&!speaking)status("Hearing: "+e.text);
+      if(e.text&&!speaking){
+        status("Hearing: "+e.text);
+        Human.heardSoFar(e.text,t=>/^(hey |ok |okay )?jarvis\b/i.test(t)||cfg.all||Date.now()<awake,heard);
+      }
     });
     setTimeout(listen,800);
     x.onState(e=>{const was=listening;listening=e.state!=="idle";if(was!==listening)stayAwake();mode();

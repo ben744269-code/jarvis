@@ -65,6 +65,15 @@ public class MainActivity extends Activity {
     private String language = "";
     private String voiceName, lastPartial = "", utterance = "";
     private int stumbles;
+    /** The words are already known; do not sit waiting for the service to confirm them. */
+    private final Runnable dontWait = () -> {
+        if (lastPartial.isEmpty()) return;
+        String text = lastPartial;
+        lastPartial = "";
+        stopRecognizer();
+        js("__final(" + JSONObject.quote(text) + ")");
+        schedule(50);
+    };
     /** If the voice engine never says it finished, open the mic again anyway. */
     private final Runnable speechOver = () -> {
         speaking = false;
@@ -201,6 +210,7 @@ public class MainActivity extends Activity {
     private void stopRecognizer() {
         main.removeCallbacks(startListening);
         main.removeCallbacks(noAnswer);
+        main.removeCallbacks(dontWait);
         listening = false;
         if (recognizer != null) {
             recognizer.destroy();
@@ -245,6 +255,7 @@ public class MainActivity extends Activity {
         @Override
         public void onResults(Bundle results) {
             main.removeCallbacks(noAnswer);
+            main.removeCallbacks(dontWait);
             listening = false;
             failures = 0;
             stumbles = 0;
@@ -326,6 +337,8 @@ public class MainActivity extends Activity {
         public void onEndOfSpeech() {
             main.removeCallbacks(noAnswer);
             main.postDelayed(noAnswer, 6000);
+            main.removeCallbacks(dontWait);
+            main.postDelayed(dontWait, 1200);
             js("window.__end&&__end()");
         }
 
@@ -362,7 +375,7 @@ public class MainActivity extends Activity {
                 main.removeCallbacks(speechOver);
                 speaking = false;
                 js("__tts(" + quote(id) + ",'" + how + "')");
-                schedule(250);
+                schedule(100);
             });
         }
     }
@@ -527,6 +540,16 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** The command is already understood: drop this session and listen afresh. */
+        @JavascriptInterface
+        public void micDrop() {
+            main.post(() -> {
+                lastPartial = "";
+                stopRecognizer();
+                schedule(50);
+            });
+        }
+
         @JavascriptInterface
         public void speak(String id, String text, String name, float rate, float pitch) {
             main.post(() -> {
@@ -587,8 +610,9 @@ public class MainActivity extends Activity {
             try {
                 for (Voice v : voice.getVoices()) {
                     String code = v.getLocale().toLanguageTag();
-                    if (!v.isNetworkConnectionRequired() && code.matches("(en|fil|tl)(-.*)?")) {
-                        list.put(new JSONObject().put("name", v.getName()).put("lang", code));
+                    if (code.matches("(en|fil|tl)(-.*)?")) {
+                        list.put(new JSONObject().put("name", v.getName()).put("lang", code)
+                                .put("online", v.isNetworkConnectionRequired()));
                     }
                 }
             } catch (Exception ignored) {

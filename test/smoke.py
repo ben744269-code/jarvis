@@ -89,6 +89,10 @@ for wanted in ["School", "list.txt", "plan.txt", "groceries.txt", "letter.txt"]:
     if not ok:
         failed.append(wanted)
 assert "buy milk" in adb("shell", "cat", "/sdcard/Download/Jarvis/list.txt")
+check("replies vary", "new Set([...Array(30)].map(()=>Human.say('Done, sir.'))).size>1")
+check("small talk", "control('tell me a joke').length>10")
+check("short command acts early", "Human.complete('Jarvis turn on the flashlight') && !Human.complete('Jarvis set a timer for 1')")
+check("early action works", "Human.heardSoFar('Jarvis what time is it',()=>true,heard); new Promise(r=>setTimeout(()=>r(chat.slice(-2).some(c=>/\\d:\\d\\d/.test(c.text))),900))")
 check("no script errors", "errors.length===0 || (console.log(errors.join(' | ')), false)")
 
 js("Native.backupScreen()")
