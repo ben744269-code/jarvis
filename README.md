@@ -36,3 +36,8 @@ Punjabi commands live in `app/src/main/assets/punjabi.js` (Gurmukhi script).
 
 ## Files
 On Android 11 and later, files and folders are made in Downloads, in a folder named Jarvis.
+
+## Security
+- The AI key is encrypted with a key held by Android's keystore.
+- The app runs only its own code; document readers are packed in at build time.
+- Optional app lock: Menu, Connections, App lock.

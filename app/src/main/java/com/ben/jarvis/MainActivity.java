@@ -2,6 +2,8 @@ package com.ben.jarvis;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.KeyguardManager;
+import android.view.View;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ResolveInfo;
@@ -44,7 +46,7 @@ import java.util.Scanner;
 
 /** Hosts the interface and gives it the phone's mic, voice, files and apps. */
 public class MainActivity extends Activity {
-    static final int ASK_MIC = 1, ASK_CONTACTS = 2, ASK_CAMERA = 3, PICK_FOLDER = 4, PICK_FILE = 5;
+    static final int ASK_MIC = 1, ASK_CONTACTS = 2, ASK_CAMERA = 3, PICK_FOLDER = 4, PICK_FILE = 5, UNLOCK = 6;
     private static final String HOME = "https://app.jarvis.invalid/";
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -65,6 +67,8 @@ public class MainActivity extends Activity {
     private String language = "";
     private String voiceName, lastPartial = "", utterance = "";
     private int stumbles;
+    private boolean unlocked, asking, turningOff;
+    private long leftAt;
     /** The words are already known; do not sit waiting for the service to confirm them. */
     private final Runnable dontWait = () -> {
         if (lastPartial.isEmpty()) return;
@@ -178,7 +182,7 @@ public class MainActivity extends Activity {
 
     /** The mic rests while Jarvis speaks so it does not answer itself. Tap the ring to interrupt. */
     private void listen() {
-        if (!micOn || !visible || speaking || listening) return;
+        if (!micOn || !visible || speaking || listening || (commands.lockOn() && !unlocked)) return;
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             micOn = false;
             js("__mic(false,'no speech service; enable the Google app')");
@@ -397,7 +401,24 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == PICK_FILE && fileAnswer != null) {
+        if (request == UNLOCK) {
+            asking = false;
+            if (result != RESULT_OK) {
+                if (turningOff) turningOff = false;
+                else finish();
+                return;
+            }
+            unlocked = true;
+            leftAt = System.currentTimeMillis();
+            web.setVisibility(View.VISIBLE);
+            if (turningOff) {
+                turningOff = false;
+                commands.lockOn(false);
+                protect(false);
+                say("App lock is off.");
+            }
+            schedule(300);
+        } else if (request == PICK_FILE && fileAnswer != null) {
             fileAnswer.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
             fileAnswer = null;
         } else if (request == PICK_FOLDER && result == RESULT_OK && data != null) {
@@ -419,6 +440,44 @@ public class MainActivity extends Activity {
             else cameraRequest.deny();
             cameraRequest = null;
         }
+    }
+
+    // ---------- app lock ----------
+
+    /** Shows the phone's own lock screen; Jarvis never sees the PIN or fingerprint. */
+    private void askUnlock() {
+        KeyguardManager guard = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        Intent ask = guard.createConfirmDeviceCredentialIntent("Jarvis", "Confirm it is you");
+        if (ask == null) { // the screen lock has since been removed
+            unlocked = true;
+            web.setVisibility(View.VISIBLE);
+            return;
+        }
+        asking = true;
+        startActivityForResult(ask, UNLOCK);
+    }
+
+    private void protect(boolean on) {
+        if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        protect(commands.lockOn());
+        if (!commands.lockOn() || asking) return;
+        // a quick trip to a file picker or the dialer does not lock it again
+        if (unlocked && System.currentTimeMillis() - leftAt < 60000) return;
+        unlocked = false;
+        web.setVisibility(View.INVISIBLE);
+        askUnlock();
+    }
+
+    @Override
+    protected void onStop() {
+        leftAt = System.currentTimeMillis();
+        super.onStop();
     }
 
     @Override
@@ -657,6 +716,38 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void chooseFolder() {
             MainActivity.this.chooseFolder();
+        }
+
+        @JavascriptInterface
+        public boolean locked() {
+            return commands.lockOn();
+        }
+
+        @JavascriptInterface
+        public boolean needsFolder() {
+            return Build.VERSION.SDK_INT < 30;
+        }
+
+        @JavascriptInterface
+        public String setLock(boolean on) {
+            KeyguardManager guard = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+            if (on) {
+                if (!guard.isDeviceSecure()) return "Set a screen lock on your phone first.";
+                commands.lockOn(true);
+                main.post(() -> {
+                    unlocked = true;
+                    leftAt = System.currentTimeMillis();
+                    protect(true);
+                });
+                return "App lock is on.";
+            }
+            if (!commands.lockOn()) return "App lock is already off.";
+            // turning it off needs the same proof as getting in
+            main.post(() -> {
+                turningOff = true;
+                askUnlock();
+            });
+            return "Confirm it's you.";
         }
 
         @JavascriptInterface

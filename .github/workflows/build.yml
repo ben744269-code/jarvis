@@ -27,7 +27,17 @@ jobs:
           mkdir -p signing
           test -f signing/jarvis.keystore || keytool -genkeypair -keystore signing/jarvis.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Jarvis"
           keytool -list -keystore signing/jarvis.keystore -storepass android | grep -i fingerprint
-      - run: gradle assembleDebug --no-daemon
+      # the document readers are packed into the app, so it never runs code from a website
+      - name: Fetch the document readers
+        run: |
+          mkdir /tmp/libs && cd /tmp/libs
+          npm pack pdfjs-dist@3.11.174 mammoth@1.8.0 --ignore-scripts
+          mkdir pdf word && tar xzf pdfjs-dist-3.11.174.tgz -C pdf && tar xzf mammoth-1.8.0.tgz -C word
+          assets=$GITHUB_WORKSPACE/app/src/main/assets
+          cp pdf/package/build/pdf.min.js pdf/package/build/pdf.worker.min.js word/package/mammoth.browser.min.js $assets/
+          cd $assets && sha256sum pdf.min.js pdf.worker.min.js mammoth.browser.min.js
+          if test -f $GITHUB_WORKSPACE/test/libs.sha256; then sha256sum -c $GITHUB_WORKSPACE/test/libs.sha256; fi
+      - run: gradle assembleRelease --no-daemon
       - name: Allow the emulator to use hardware speed-up
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -45,7 +55,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk jarvis.apk
+          cp app/build/outputs/apk/release/app-release.apk jarvis.apk
           gh release view latest >/dev/null 2>&1 || gh release create latest --title "Jarvis" --notes "Latest build. Download jarvis.apk."
           mkdir old && gh release download latest -p jarvis.apk -D old && cp old/jarvis.apk jarvis-previous.apk && gh release upload latest jarvis-previous.apk --clobber || true
           gh release upload latest jarvis.apk --clobber

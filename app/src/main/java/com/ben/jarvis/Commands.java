@@ -1,5 +1,15 @@
 package com.ben.jarvis;
 
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.SecretKey;
+import javax.crypto.KeyGenerator;
+import javax.crypto.Cipher;
+import java.security.KeyStore;
+import java.security.Key;
+import android.util.Base64;
+import android.security.keystore.KeyProperties;
+import android.security.keystore.KeyGenParameterSpec;
+import android.content.ActivityNotFoundException;
 import android.Manifest;
 import android.app.SearchManager;
 import android.content.Context;
@@ -61,6 +71,17 @@ class Commands {
                 .replaceFirst("(?i)^(please |can you |could you )+", "").replaceFirst("(?i) please$", "");
         Matcher m;
         try {
+            String clock = "(\\d{1,2})(?::(\\d{2}))? ?([ap]\\.? ?m\\.?)?(?: o.?clock)?";
+            if ((m = match("(?:set (?:an? )?alarm|alarm|wake me(?: up)?)(?: (?:for|at))? " + clock, c)) != null)
+                return alarm(m.group(1), m.group(2), m.group(3), "Jarvis");
+            if ((m = match("remind me to (.+) at " + clock, c)) != null)
+                return alarm(m.group(2), m.group(3), m.group(4), m.group(1));
+            if ((m = match("(?:navigate|directions|drive)(?: me)? to (.+)", c)) != null) return navigate(m.group(1));
+            if ((m = match("play (.+?)(?: on youtube)?", c)) != null) {
+                app.startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(m.group(1)))));
+                return "Searching YouTube for " + m.group(1) + ".";
+            }
             if ((m = match("(?:create|make|add|generate) (?:me )?(?:a |an )?(?:new )?folder(?: called| named)? (.+)", c)) != null)
                 return create(c, m.group(1), null);
             if ((m = match("(?:create|make|write|generate|save) (?:me )?(?:a |an )?(?:new )?(?:blank |empty )?(?:text |word )?(?:file|document)(?: called| named)? (.+?)(?: (?:saying|that says|with|containing) (.+))?", c)) != null)
@@ -257,16 +278,88 @@ class Commands {
         }
     }
 
+    /** Sets a real alarm in the phone's clock, which rings even when Jarvis is closed. */
+    private String alarm(String hours, String minutes, String half, String label) {
+        int hour = Integer.parseInt(hours);
+        int minute = minutes == null ? 0 : Integer.parseInt(minutes);
+        if (half != null) {
+            if (hour < 1 || hour > 12) return "That isn't a time I know, sir.";
+            hour = hour % 12 + (half.toLowerCase(Locale.ROOT).startsWith("p") ? 12 : 0);
+        }
+        if (hour > 23 || minute > 59) return "That isn't a time I know, sir.";
+        app.startActivity(new Intent(AlarmClock.ACTION_SET_ALARM)
+                .putExtra(AlarmClock.EXTRA_HOUR, hour)
+                .putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                .putExtra(AlarmClock.EXTRA_MESSAGE, label)
+                .putExtra(AlarmClock.EXTRA_SKIP_UI, true));
+        return String.format(Locale.ROOT, "Alarm set for %d:%02d %s.", (hour + 11) % 12 + 1, minute, hour < 12 ? "AM" : "PM");
+    }
+
+    private String navigate(String place) {
+        try {
+            app.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(place))));
+        } catch (ActivityNotFoundException noMaps) {
+            app.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(place))));
+        }
+        return "Opening directions to " + place + ".";
+    }
+
+    boolean lockOn() {
+        return store.getBoolean("lock", false);
+    }
+
+    void lockOn(boolean on) {
+        store.edit().putBoolean("lock", on).apply();
+    }
+
+    /** The key that locks away the AI key never leaves the phone's secure hardware. */
+    private SecretKey vaultKey() throws Exception {
+        KeyStore vault = KeyStore.getInstance("AndroidKeyStore");
+        vault.load(null);
+        Key existing = vault.getKey("jarvis-ai-key", null);
+        if (existing != null) return (SecretKey) existing;
+        KeyGenerator maker = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+        maker.init(new KeyGenParameterSpec.Builder("jarvis-ai-key",
+                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build());
+        return maker.generateKey();
+    }
+
     boolean hasKey() {
-        return !store.getString("key", "").isEmpty();
+        return !key().isEmpty();
     }
 
     void setKey(String key) {
-        store.edit().putString("key", key).apply();
+        store.edit().remove("key").remove("sealed").apply();
+        if (key.isEmpty()) return;
+        try {
+            Cipher seal = Cipher.getInstance("AES/GCM/NoPadding");
+            seal.init(Cipher.ENCRYPT_MODE, vaultKey());
+            byte[] hidden = seal.doFinal(key.getBytes(StandardCharsets.UTF_8));
+            store.edit().putString("sealed", Base64.encodeToString(seal.getIV(), Base64.NO_WRAP)
+                    + ":" + Base64.encodeToString(hidden, Base64.NO_WRAP)).apply();
+        } catch (Exception e) {
+            // better to ask for the key again than to keep it readable
+        }
     }
 
     String key() {
-        return store.getString("key", "");
+        String plain = store.getString("key", "");
+        if (!plain.isEmpty()) { // saved by an older version: lock it away now
+            setKey(plain);
+            return plain;
+        }
+        String[] sealed = store.getString("sealed", "").split(":");
+        if (sealed.length != 2) return "";
+        try {
+            Cipher open = Cipher.getInstance("AES/GCM/NoPadding");
+            open.init(Cipher.DECRYPT_MODE, vaultKey(), new GCMParameterSpec(128, Base64.decode(sealed[0], Base64.NO_WRAP)));
+            return new String(open.doFinal(Base64.decode(sealed[1], Base64.NO_WRAP)), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     String folderChosen(Uri tree) {

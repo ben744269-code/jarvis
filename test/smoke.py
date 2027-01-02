@@ -5,7 +5,7 @@ import websocket  # pip install websocket-client
 def adb(*a):
     return subprocess.run(["adb", *a], capture_output=True, text=True).stdout
 
-adb("install", "-r", "-g", "app/build/outputs/apk/debug/app-debug.apk")
+adb("install", "-r", "-g", "app/build/outputs/apk/release/app-release.apk")
 adb("logcat", "-c")
 adb("shell", "am", "start", "-W", "-n", "com.ben.jarvis/.MainActivity")
 time.sleep(20)
@@ -96,6 +96,16 @@ check("early action works", "Human.heardSoFar('Jarvis what time is it',()=>true,
 check("phone command while the AI is busy", "busy=true; ask('what time is it').then(()=>{const ok=/\\d:\\d\\d/.test(chat.at(-1).text); busy=false; return ok})")
 check("AI can work the phone", "const said=phoneActions([{type:'phone',command:'turn on the flashlight'},{type:'phone',command:'add task from the AI'}]); new Promise(r=>setTimeout(()=>r(said.length>5 && items.some(x=>x.text==='from the AI')),500))")
 check("cancel gives up on the AI", "busy=true; ask('cancel').then(()=>!busy)")
+check("sums", "control('what is 15% of 200').includes('30') && control('12 times 8 plus 4').includes('100')")
+check("coin", "/Heads|Tails/.test(control('flip a coin'))")
+check("alarm", "control('set an alarm for 7:30 pm')==='Alarm set for 7:30 PM.'")
+time.sleep(3)
+adb("shell", "am", "start", "-n", "com.ben.jarvis/.MainActivity")
+time.sleep(3)
+check("AI key is saved and read back", "Native.setKey('test-key-not-real'); const had=Native.hasKey(); Native.setKey(''); had && !Native.hasKey()")
+check("app lock needs a screen lock", "Native.setLock(true).startsWith('Set a screen lock') && !Native.locked()")
+check("PDF reader is inside the app", "lib('pdf.min.js').then(()=>lib('mammoth.browser.min.js')).then(()=>!!window.pdfjsLib && !!window.mammoth)")
+check("outside code is blocked", "lib('https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js').then(()=>false,()=>true)")
 check("no script errors", "errors.length===0 || (console.log(errors.join(' | ')), false)")
 
 js("Native.backupScreen()")
