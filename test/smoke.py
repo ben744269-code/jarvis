@@ -7,6 +7,8 @@ def adb(*a):
 
 adb("install", "-r", "-g", "app/build/outputs/apk/release/app-release.apk")
 adb("logcat", "-c")
+adb("shell", "svc", "power", "stayon", "true")  # a sleeping screen hides the app
+adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
 adb("shell", "am", "start", "-W", "-n", "com.ben.jarvis/.MainActivity")
 time.sleep(20)
 pid = adb("shell", "pidof", "com.ben.jarvis").strip()
@@ -100,6 +102,9 @@ check("sums", "control('what is 15% of 200').includes('30') && control('12 times
 check("coin", "/Heads|Tails/.test(control('flip a coin'))")
 check("alarm", "control('set an alarm for 7:30 pm')==='Alarm set for 7:30 PM.'")
 time.sleep(3)
+starts = [l for l in adb("logcat", "-d").splitlines() if "android.intent.action.SET_ALARM" in l]
+print("\n".join(starts[-3:]))
+check("alarm reaches the clock app", json.dumps(bool(starts) and not any("blocked" in l for l in starts)))
 adb("shell", "am", "start", "-n", "com.ben.jarvis/.MainActivity")
 time.sleep(3)
 check("AI key is saved and read back", "Native.setKey('test-key-not-real'); const had=Native.hasKey(); Native.setKey(''); had && !Native.hasKey()")
@@ -116,7 +121,6 @@ def enter_pin():
     adb("shell", "input", "text", "1234")
     adb("shell", "input", "keyevent", "66")
     time.sleep(4)
-adb("shell", "svc", "power", "stayon", "true")  # a sleeping screen would lock the whole phone
 adb("shell", "locksettings", "set-pin", "1234")
 check("app lock turns on", "Native.setLock(true)==='App lock is on.' && Native.locked()")
 adb("shell", "input", "keyevent", "3")
@@ -126,14 +130,11 @@ time.sleep(5)
 asked = front()
 print("in front:", asked)
 print(adb("logcat", "-d", "-s", "AndroidRuntime"))
-for line in adb("logcat", "-d").splitlines():
-    if "jarvis" in line.lower() and ("ActivityTaskManager" in line or "ConfirmDevice" in line):
-        print(line)
 enter_pin()
 back = front()
 print("in front:", back)
 check("locked app asks for the PIN", json.dumps("com.ben.jarvis" not in asked))
-check("PIN opens the app", json.dumps("com.ben.jarvis/.MainActivity" in back))
+check("PIN opens the app", json.dumps("com.ben.jarvis/com.ben.jarvis.MainActivity" in back))
 check("turning the lock off asks first", "Native.setLock(false)===\"Confirm it's you.\" && Native.locked()")
 enter_pin()
 check("app lock turns off", "!Native.locked()")
