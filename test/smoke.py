@@ -109,12 +109,14 @@ check("outside code is blocked", "lib('https://cdnjs.cloudflare.com/ajax/libs/jq
 
 # the app lock, with a real screen lock on the emulator
 def front():
-    return adb("shell", "dumpsys", "activity", "activities").split("ResumedActivity", 1)[-1].split("\n")[0]
+    lines = adb("shell", "dumpsys", "window").splitlines()
+    return " | ".join(l.strip() for l in lines if "mCurrentFocus" in l or "mDreamingLockscreen" in l)
 def enter_pin():
     time.sleep(3)
     adb("shell", "input", "text", "1234")
     adb("shell", "input", "keyevent", "66")
     time.sleep(4)
+adb("shell", "svc", "power", "stayon", "true")  # a sleeping screen would lock the whole phone
 adb("shell", "locksettings", "set-pin", "1234")
 check("app lock turns on", "Native.setLock(true)==='App lock is on.' && Native.locked()")
 adb("shell", "input", "keyevent", "3")
@@ -123,6 +125,10 @@ adb("shell", "am", "start", "-n", "com.ben.jarvis/.MainActivity")
 time.sleep(5)
 asked = front()
 print("in front:", asked)
+print(adb("logcat", "-d", "-s", "AndroidRuntime"))
+for line in adb("logcat", "-d").splitlines():
+    if "jarvis" in line.lower() and ("ActivityTaskManager" in line or "ConfirmDevice" in line):
+        print(line)
 enter_pin()
 back = front()
 print("in front:", back)
