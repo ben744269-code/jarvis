@@ -71,14 +71,23 @@ public class MainActivity extends Activity {
     private int stumbles;
     private boolean unlocked, asking, turningOff;
     private long leftAt;
+    /**
+     * Android beeps each time a listening session starts. From Android 13 one session can stay open
+     * through pauses, handing over each sentence as it comes. "longSession" is whether this one was
+     * asked to; "plain" gives up on that if the voice service objects.
+     */
+    private boolean longSession, plain;
+    /** The sentence being heard was already acted on; do not act on it twice. */
+    private boolean skip;
     /** The words are already known; do not sit waiting for the service to confirm them. */
     private final Runnable dontWait = () -> {
         if (lastPartial.isEmpty()) return;
         String text = lastPartial;
         lastPartial = "";
-        stopRecognizer();
+        if (longSession) skip = true; // leave the session open
+        else stopRecognizer();
         js("__final(" + JSONObject.quote(text) + ")");
-        schedule(50);
+        if (!longSession) schedule(50);
     };
     /** If the voice engine never says it finished, open the mic again anyway. */
     private final Runnable speechOver = () -> {
@@ -206,7 +215,14 @@ public class MainActivity extends Activity {
         intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                 .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
         if (Build.VERSION.SDK_INT >= 33) intent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, commands.words());
+        longSession = Build.VERSION.SDK_INT >= 33 && !plain;
+        if (longSession) {
+            intent.putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION,
+                            RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS)
+                    .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 600000);
+        }
         lastPartial = "";
+        skip = false;
         hushBeeps(true);
         listening = true;
         sound = false;
@@ -301,12 +317,37 @@ public class MainActivity extends Activity {
             stumbles = 0;
             String text = first(results);
             if (text.isEmpty()) text = lastPartial;
-            if (!text.isEmpty()) deliver(text, new JSONArray(guesses(results)));
+            if (!skip && !text.isEmpty()) deliver(text, new JSONArray(guesses(results)));
+            skip = false;
+            schedule(50);
+        }
+
+        /** One sentence of a long session; the mic stays open for the next. */
+        @Override
+        public void onSegmentResults(Bundle results) {
+            main.removeCallbacks(noAnswer);
+            main.removeCallbacks(dontWait);
+            main.postDelayed(noAnswer, 120000);
+            failures = 0;
+            stumbles = 0;
+            String text = first(results);
+            if (text.isEmpty()) text = lastPartial;
+            lastPartial = "";
+            if (!skip && !text.isEmpty()) deliver(text, new JSONArray(guesses(results)));
+            skip = false;
+        }
+
+        @Override
+        public void onEndOfSegmentedSession() {
+            main.removeCallbacks(noAnswer);
+            main.removeCallbacks(dontWait);
+            listening = false;
             schedule(50);
         }
 
         @Override
         public void onPartialResults(Bundle partial) {
+            if (skip) return;
             String text = first(partial);
             if (text.isEmpty()) return;
             lastPartial = text;
@@ -353,6 +394,7 @@ public class MainActivity extends Activity {
                     language = "";
                 }
                 stopRecognizer();
+                if (failures >= 1) plain = true; // it may not like long sessions
                 if (++failures == 3) {
                     js("window.status&&status('Voice input keeps failing (code " + error + "). Check your internet and the Google app.',true)");
                 }
@@ -363,12 +405,13 @@ public class MainActivity extends Activity {
         @Override
         public void onReadyForSpeech(Bundle params) {
             main.removeCallbacks(noAnswer);
-            main.postDelayed(noAnswer, 20000);
+            main.postDelayed(noAnswer, longSession ? 120000 : 20000);
         }
 
         @Override
         public void onBeginningOfSpeech() {
             sound = true;
+            skip = false;
             report("hearing you (" + service + ")");
         }
 
@@ -648,8 +691,12 @@ public class MainActivity extends Activity {
         public void micDrop() {
             main.post(() -> {
                 lastPartial = "";
-                stopRecognizer();
-                schedule(50);
+                if (longSession) {
+                    skip = true;
+                } else {
+                    stopRecognizer();
+                    schedule(50);
+                }
             });
         }
 
