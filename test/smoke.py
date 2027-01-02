@@ -117,6 +117,35 @@ check("app lock needs a screen lock", "Native.setLock(true).startsWith('Set a sc
 check("PDF reader is inside the app", "lib('pdf.min.js').then(()=>lib('mammoth.browser.min.js')).then(()=>!!window.pdfjsLib && !!window.mammoth)")
 check("outside code is blocked", "lib('https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js').then(()=>false,()=>true)")
 
+# new things to say
+check("status report", "control('status report').includes('storage free')")
+check("standby ignores talk", "control('go to sleep'); heard('Jarvis what time is it'); const quiet=standby; heard('Jarvis wake up'); quiet && !standby")
+check("briefing", "/Good (morning|afternoon|evening)/.test(control('brief me'))")
+def said(code, pattern, wait=15):
+    js("window.heardBack=[];window.realSay=window.realSay||window.__say;window.__say=t=>{heardBack.push(t);realSay(t)}")
+    js(code)
+    for _ in range(wait):
+        time.sleep(1)
+        if js(f"heardBack.some(t=>/{pattern}/.test(t))"):
+            return True
+    print("heard back:", js("JSON.stringify(heardBack)"))
+    return False
+check("real weather arrives", json.dumps(said("control('weather in Manila')", "degrees")))
+js("Native.setKey('not-a-real-key')")
+check("camera photo reaches Google", json.dumps(said("control('scan this')", "Google|AI|key", 30)))
+js("Native.setKey('')")
+def music_muted():
+    part = adb("shell", "dumpsys", "audio").split("- STREAM_MUSIC:", 1)[-1][:200]
+    return "Muted: true" in part
+js("userStopped=false; listen()")
+time.sleep(6)
+check("no beeps while listening", json.dumps(music_muted()))
+adb("shell", "input", "keyevent", "3")
+time.sleep(3)
+check("sound comes back after leaving", json.dumps(not music_muted()))
+adb("shell", "am", "start", "-n", "com.ben.jarvis/.MainActivity")
+time.sleep(4)
+
 # the app lock, with a real screen lock on the emulator
 def front():
     lines = adb("shell", "dumpsys", "window").splitlines()

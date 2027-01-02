@@ -6,6 +6,8 @@ import android.app.KeyguardManager;
 import android.view.View;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.media.AudioManager;
 import android.content.pm.ResolveInfo;
 import android.speech.RecognitionService;
 import android.content.pm.PackageManager;
@@ -200,6 +202,7 @@ public class MainActivity extends Activity {
                 .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
         if (Build.VERSION.SDK_INT >= 33) intent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, commands.words());
         lastPartial = "";
+        hushBeeps(true);
         listening = true;
         sound = false;
         main.postDelayed(noAnswer, 8000);
@@ -208,6 +211,30 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             stopRecognizer();
             schedule(2000);
+        }
+    }
+
+    /**
+     * Android's voice service beeps every time it starts and stops, and Jarvis restarts it all day.
+     * Keep those sounds off while listening, unless something else is playing.
+     */
+    private void hushBeeps(boolean on) {
+        AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (on && audio.isMusicActive()) on = false;
+        SharedPreferences store = getSharedPreferences("jarvis", MODE_PRIVATE);
+        for (int stream : new int[]{AudioManager.STREAM_MUSIC, AudioManager.STREAM_SYSTEM}) {
+            String ours = "muted" + stream; // never unmute what the user muted themselves
+            try {
+                if (on && !audio.isStreamMute(stream)) {
+                    store.edit().putBoolean(ours, true).commit();
+                    audio.adjustStreamVolume(stream, AudioManager.ADJUST_MUTE, 0);
+                } else if (!on && store.getBoolean(ours, false)) {
+                    store.edit().remove(ours).commit();
+                    audio.adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, 0);
+                }
+            } catch (SecurityException doNotDisturb) {
+                // Do Not Disturb is on; the phone is already quiet
+            }
         }
     }
 
@@ -301,6 +328,7 @@ public class MainActivity extends Activity {
             else if (sound) report("heard sound but no words (" + service + ")");
             if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                 micOn = false;
+                hushBeeps(false);
                 js("__mic(false,'not_granted')");
                 if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                     report("allow the microphone for the Google app in phone Settings, then tap the ring");
@@ -484,6 +512,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         visible = true;
+        hushBeeps(false); // in case the app was closed while quiet
         failures = 0;
         stumbles = 0;
         schedule(500);
@@ -493,6 +522,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         visible = false;
         stopRecognizer();
+        hushBeeps(false);
         super.onPause();
     }
 
@@ -595,6 +625,10 @@ public class MainActivity extends Activity {
             main.post(() -> {
                 micOn = false;
                 stopRecognizer();
+                // the stop tone comes a moment late
+                main.postDelayed(() -> {
+                    if (!micOn) hushBeeps(false);
+                }, 600);
                 js("__mic(false,'stopped')");
             });
         }
@@ -620,6 +654,7 @@ public class MainActivity extends Activity {
                 speaking = true;
                 utterance = id;
                 stopRecognizer();
+                hushBeeps(false);
                 main.removeCallbacks(speechOver);
                 main.postDelayed(speechOver, 5000 + (long) (text.length() * 150 / Math.max(0.5f, rate)));
                 // changing voice is slow on many phones, so only do it when it changes
@@ -748,6 +783,29 @@ public class MainActivity extends Activity {
                 askUnlock();
             });
             return "Confirm it's you.";
+        }
+
+        @JavascriptInterface
+        public String status() {
+            return commands.status();
+        }
+
+        @JavascriptInterface
+        public void weather(String city, String before) {
+            new Thread(() -> js("__say(" + quote((before + " " + Weather.report(city)).trim()) + ")")).start();
+        }
+
+        @JavascriptInterface
+        public void see(String question, String jpeg) {
+            new Thread(() -> {
+                String answer;
+                try {
+                    answer = Brain.see(commands.key(), question, jpeg);
+                } catch (Brain.Problem problem) {
+                    answer = problem.getMessage();
+                }
+                say(answer);
+            }).start();
         }
 
         @JavascriptInterface

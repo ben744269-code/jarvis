@@ -267,10 +267,7 @@ function welcome(){
   speak(greet);greet=null;
 }
 function hush(){speechRun++;if(window.speechSynthesis)speechSynthesis.cancel();speaking=false;mode()}
-function chime(){
-  if(!cfg.chime||!audio)return;
-  [660,990].forEach((f,i)=>{const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+i*.11;o.frequency.value=f;g.gain.setValueAtTime(.12,t);g.gain.exponentialRampToValueAtTime(.001,t+.18);o.connect(g).connect(audio.destination);o.start(t);o.stop(t+.2)});
-}
+function chime(){} // the wake chime was one more noise
 
 /* ---------- startup sequence ---------- */
 let bootRun=0,greet=null;
@@ -314,6 +311,10 @@ function heard(t){
   const wake=t.match(WAKE)||t.match(Punjabi.wake);
   if(Punjabi.stop(t)||/^((hey )?jarvis )?(stop|quiet|enough|cancel|wait)( jarvis| talking| please)?$/.test(n)){if(busy)abandon();queued=null;if(speaking){hush();chime()}awake=Date.now()+30000;return}
   if(!wake&&echo(n))return; // its own voice coming back through the mic
+  if(window.standby){ // resting: only the words that wake it count
+    if(/^((hey |ok |okay )?jarvis )?(wake up|are you there|i m back)$|^(hey |ok |okay )?jarvis$/.test(n)){window.standby=false;window.__say("Back online, sir.")}
+    return;
+  }
   const rest=wake?t.slice(wake.index+wake[0].length).trim():t;
   const open=!$("#sheet").hidden||!$("#holo").hidden;
   if(!(wake||speaking||busy||cfg.all||open||Date.now()<awake)){status(`Heard “${t.slice(0,60)}”. Say “Hey Jarvis” first.`);return}
@@ -565,10 +566,6 @@ function control(q){
     return set("voice",all[i].name,`Voice ${i+1} of ${all.length}, sir. Will this do?`);
   }
   if(/^(butler voice|(use )?(your |the )?(normal|default) voice)$/.test(n)){Object.assign(cfg,{voice:"",rate:.95,pitch:.75});keep();return "Back to my usual self, sir."}
-  if(/^(run )?(a )?(system )?diagnostics?$/.test(n)){
-    const open=items.filter(x=>x.kind==="task"&&!x.done).length;
-    return `Diagnostics complete, sir. Network ${navigator.onLine?"online":"offline"}. ${battery?"Battery "+Math.round(battery.level*100)+" percent. ":""}Microphone ${dict?"available":"unavailable"}. ${open} pending ${open===1?"task":"tasks"}.`;
-  }
   if(/^(activate |initiate )?(the )?house party protocol$/.test(n)){$("#holobtn").click();return "Holograms only, sir. The suits are still on order."}
   if(/^(what time is it|what s the time|whats the time|time)$/.test(n))return "It is "+new Date().toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})+", sir.";
   if(/^what(s| is)? (the |today s |todays )?date( today)?$/.test(n))return "Today is "+new Date().toLocaleDateString([],{weekday:"long",month:"long",day:"numeric"})+".";
@@ -770,7 +767,7 @@ function sheet(){
     const lang=el("select");for(const [k,t] of [["","Automatic"],["en-US","English (US)"],["en-PH","English (Philippines)"],["fil-PH","Filipino"],["pa-IN","ਪੰਜਾਬੀ (Punjabi)"]])lang.append(new Option(t,k));
     lang.value=cfg.lang;lang.onchange=()=>{cfg.lang=lang.value;keep();userStopped=true;if(dict)dict.stop();status("Language changed. Tap the mic button.")};v.append(field("Listening language",lang));
     toggle("Answer without “Hey Jarvis”","all");
-    toggle("Wake chime","chime");toggle("Follow-up without “Hey Jarvis”","followUp");
+    toggle("Start-up sounds","chime");toggle("Follow-up without “Hey Jarvis”","followUp");
     const rs=el("button",null,"Reset");rs.onclick=()=>{Object.assign(cfg,{voice:"",rate:.95,pitch:.75,lang:""});keep();sheet()};v.append(field("Reset voice",rs));toggle("Keep screen on while listening","awakeScreen");
     return;
   }

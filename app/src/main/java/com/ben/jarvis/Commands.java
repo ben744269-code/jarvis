@@ -14,6 +14,9 @@ import android.Manifest;
 import android.app.SearchManager;
 import android.content.Context;
 import android.content.Intent;
+import android.app.ActivityManager;
+import android.content.IntentFilter;
+import android.os.StatFs;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -302,6 +305,25 @@ class Commands {
             app.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(place))));
         }
         return "Opening directions to " + place + ".";
+    }
+
+    /** Battery, heat, space and memory, like a suit readout. */
+    String status() {
+        Intent battery = app.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        String power = "Power unknown";
+        if (battery != null) {
+            int percent = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 100
+                    / Math.max(1, battery.getIntExtra(BatteryManager.EXTRA_SCALE, 100));
+            boolean charging = battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+            power = "Power at " + percent + " percent" + (charging ? " and charging" : "")
+                    + ", core temperature " + Math.round(battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f)
+                    + " degrees";
+        }
+        StatFs disk = new StatFs(Environment.getDataDirectory().getPath());
+        ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
+        ((ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(memory);
+        return power + ". " + disk.getAvailableBytes() / 1_000_000_000L + " gigabytes of storage free, "
+                + memory.availMem * 100 / Math.max(1, memory.totalMem) + " percent of memory free.";
     }
 
     boolean lockOn() {

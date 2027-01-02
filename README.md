@@ -41,3 +41,9 @@ On Android 11 and later, files and folders are made in Downloads, in a folder na
 - The AI key is encrypted with a key held by Android's keystore.
 - The app runs only its own code; document readers are packed in at build time.
 - Optional app lock: Menu, Connections, App lock.
+
+## More things to say
+- "Good morning" or "brief me", "weather in Manila", "status report"
+- "Scan this", "what am I looking at", "read this" (one photo goes to Google's AI, only when you ask)
+- "Go to sleep" and "wake up", "stealth mode", "goodnight protocol"
+- Beeps: sounds are muted while the mic listens and come back when Jarvis talks or you leave the app.

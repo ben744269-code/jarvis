@@ -17,7 +17,7 @@
     const close=/^(jarofis|jarvis|charvis|gervais|jervis|jarves|jarvus|jarviz|javis|jarwis|yarvis|jarbis)$/.test(word)||(/^(hey|hi|ok|okay|hay)$/.test(greeting)&&distance(word,"jarvis")<=2);
     return close?"Jarvis"+t.slice(m[0].length):t;
   };
-  const COMMAND=/^(?:jarvis[ ,]*)?(?:please |can you |could you )?(navigate|directions|play|wake|alarm|flip|roll|open|launch|start|call|text|message|send|set|turn|switch|search|google|add|note|remember|remind|create|make|what|whats|what's|tell|show|read|volume|louder|quieter|stop|close|menu|hologram|speak)\b/i;
+  const COMMAND=/^(?:jarvis[ ,]*)?(?:please |can you |could you )?(navigate|directions|play|wake|weather|scan|status|brief|alarm|flip|roll|open|launch|start|call|text|message|send|set|turn|switch|search|google|add|note|remember|remind|create|make|what|whats|what's|tell|show|read|volume|louder|quieter|stop|close|menu|hologram|speak)\b/i;
   const pick=(first,others)=>{
     const all=[first,...(others||[])].filter(Boolean).map(fixWake);
     const score=t=>(/^jarvis\b/i.test(t)?2:0)+(COMMAND.test(t)?1:0);

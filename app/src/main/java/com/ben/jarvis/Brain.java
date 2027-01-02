@@ -20,12 +20,21 @@ class Brain {
     }
 
     static String ask(String key, String prompt) throws Problem {
+        return both(key, prompt, null);
+    }
+
+    /** One photo, taken only when the user asks, and a spoken answer about it. */
+    static String see(String key, String question, String jpeg) throws Problem {
+        return both(key, question, jpeg);
+    }
+
+    private static String both(String key, String prompt, String jpeg) throws Problem {
         try {
-            return send(key, prompt, true);
+            return send(key, prompt, jpeg, true);
         } catch (Refused first) {
             // a model that does not accept the speed setting answers without it
             try {
-                return send(key, prompt, false);
+                return send(key, prompt, jpeg, false);
             } catch (Refused second) {
                 throw new Problem("Google refused that request, sir. Please check the key.");
             }
@@ -34,15 +43,21 @@ class Brain {
 
     private static class Refused extends Exception { }
 
-    private static String send(String key, String prompt, boolean quick) throws Problem, Refused {
+    private static String send(String key, String prompt, String jpeg, boolean quick) throws Problem, Refused {
         if (key.isEmpty()) throw new Problem("I need an AI key for that, sir. Open Menu, then Connections.");
         try {
             JSONObject part = new JSONObject().put("text", prompt);
-            JSONObject config = new JSONObject().put("responseMimeType", "application/json");
+            JSONArray asked = new JSONArray().put(part);
+            if (jpeg != null) {
+                asked.put(new JSONObject().put("inline_data",
+                        new JSONObject().put("mime_type", "image/jpeg").put("data", jpeg)));
+            }
+            JSONObject config = new JSONObject();
+            if (jpeg == null) config.put("responseMimeType", "application/json");
             // think less, answer sooner
             if (quick) config.put("thinkingConfig", new JSONObject().put("thinkingLevel", "low"));
             JSONObject body = new JSONObject()
-                    .put("contents", new JSONArray().put(new JSONObject().put("parts", new JSONArray().put(part))))
+                    .put("contents", new JSONArray().put(new JSONObject().put("parts", asked)))
                     .put("generationConfig", config);
             HttpURLConnection http = (HttpURLConnection) new URL(URL_TEXT).openConnection();
             http.setConnectTimeout(8000);
