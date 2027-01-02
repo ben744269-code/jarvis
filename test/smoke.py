@@ -24,7 +24,13 @@ def js(code):
     ws.send(json.dumps({"id": count, "method": "Runtime.evaluate",
                         "params": {"expression": code, "returnByValue": True, "awaitPromise": True}}))
     while True:
-        reply = json.loads(ws.recv())
+        try:
+            reply = json.loads(ws.recv())
+        except Exception:
+            print(adb("logcat", "-d", "-s", "AndroidRuntime:*", "JARVIS:*", "DEBUG:*", "chromium:*"))
+            print("\n".join(l for l in adb("logcat", "-d").splitlines() if "ben.jarvis" in l and ("died" in l or "Kill" in l or "crash" in l.lower())))
+            print("pid now:", adb("shell", "pidof", "com.ben.jarvis"))
+            raise
         if reply.get("id") == count:
             result = reply["result"]
             assert "exceptionDetails" not in result, f"{code}: {result['exceptionDetails']}"
