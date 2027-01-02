@@ -86,6 +86,11 @@ public class MainActivity extends Activity {
         js("__tts(" + JSONObject.quote(utterance) + ",'end')");
         schedule(100);
     };
+    private boolean otherSound;
+    private final Runnable checkOtherSound = () -> {
+        otherSound = ((AudioManager) getSystemService(AUDIO_SERVICE)).isMusicActive();
+        hushBeeps(!otherSound);
+    };
     private String service = "phone default";
     private boolean sound;
     /** Some voice services stop answering without any error; start them again. */
@@ -206,6 +211,8 @@ public class MainActivity extends Activity {
         listening = true;
         sound = false;
         main.postDelayed(noAnswer, 8000);
+        main.removeCallbacks(checkOtherSound);
+        main.postDelayed(checkOtherSound, 2500); // the start beep is long over by then
         try {
             recognizer.startListening(intent);
         } catch (Exception e) {
@@ -217,10 +224,11 @@ public class MainActivity extends Activity {
     /**
      * Android's voice service beeps every time it starts and stops, and Jarvis restarts it all day.
      * Keep those sounds off while listening, unless something else is playing.
+     * Whether something else is playing is only judged when none of our own beeps can be sounding.
      */
     private void hushBeeps(boolean on) {
         AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
-        if (on && audio.isMusicActive()) on = false;
+        if (on && otherSound) on = false;
         SharedPreferences store = getSharedPreferences("jarvis", MODE_PRIVATE);
         for (int stream : new int[]{AudioManager.STREAM_MUSIC, AudioManager.STREAM_SYSTEM}) {
             String ours = "muted" + stream; // never unmute what the user muted themselves
@@ -242,6 +250,7 @@ public class MainActivity extends Activity {
         main.removeCallbacks(startListening);
         main.removeCallbacks(noAnswer);
         main.removeCallbacks(dontWait);
+        main.removeCallbacks(checkOtherSound);
         listening = false;
         if (recognizer != null) {
             recognizer.destroy();
@@ -513,6 +522,7 @@ public class MainActivity extends Activity {
         super.onResume();
         visible = true;
         hushBeeps(false); // in case the app was closed while quiet
+        otherSound = ((AudioManager) getSystemService(AUDIO_SERVICE)).isMusicActive();
         failures = 0;
         stumbles = 0;
         schedule(500);
@@ -654,7 +664,6 @@ public class MainActivity extends Activity {
                 speaking = true;
                 utterance = id;
                 stopRecognizer();
-                hushBeeps(false);
                 main.removeCallbacks(speechOver);
                 main.postDelayed(speechOver, 5000 + (long) (text.length() * 150 / Math.max(0.5f, rate)));
                 // changing voice is slow on many phones, so only do it when it changes
@@ -676,11 +685,18 @@ public class MainActivity extends Activity {
                 }
                 voice.setSpeechRate(rate);
                 voice.setPitch(pitch);
-                if (voice.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) {
-                    speaking = false;
-                    js("__tts(" + quote(id) + ",'error')");
-                    schedule(400);
-                }
+                Runnable talk = () -> {
+                    if (!id.equals(utterance)) return; // stopped or replaced meanwhile
+                    hushBeeps(false);
+                    if (voice.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) {
+                        speaking = false;
+                        js("__tts(" + quote(id) + ",'error')");
+                        schedule(400);
+                    }
+                };
+                SharedPreferences store = getSharedPreferences("jarvis", MODE_PRIVATE);
+                boolean hushed = store.getBoolean("muted" + AudioManager.STREAM_MUSIC, false);
+                main.postDelayed(talk, hushed ? 400 : 0);
             });
         }
 
