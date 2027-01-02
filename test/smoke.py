@@ -106,6 +106,32 @@ check("AI key is saved and read back", "Native.setKey('test-key-not-real'); cons
 check("app lock needs a screen lock", "Native.setLock(true).startsWith('Set a screen lock') && !Native.locked()")
 check("PDF reader is inside the app", "lib('pdf.min.js').then(()=>lib('mammoth.browser.min.js')).then(()=>!!window.pdfjsLib && !!window.mammoth)")
 check("outside code is blocked", "lib('https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js').then(()=>false,()=>true)")
+
+# the app lock, with a real screen lock on the emulator
+def front():
+    return adb("shell", "dumpsys", "activity", "activities").split("ResumedActivity", 1)[-1].split("\n")[0]
+def enter_pin():
+    time.sleep(3)
+    adb("shell", "input", "text", "1234")
+    adb("shell", "input", "keyevent", "66")
+    time.sleep(4)
+adb("shell", "locksettings", "set-pin", "1234")
+check("app lock turns on", "Native.setLock(true)==='App lock is on.' && Native.locked()")
+adb("shell", "input", "keyevent", "3")
+time.sleep(65)
+adb("shell", "am", "start", "-n", "com.ben.jarvis/.MainActivity")
+time.sleep(5)
+asked = front()
+print("in front:", asked)
+enter_pin()
+back = front()
+print("in front:", back)
+check("locked app asks for the PIN", json.dumps("com.ben.jarvis" not in asked))
+check("PIN opens the app", json.dumps("com.ben.jarvis/.MainActivity" in back))
+check("turning the lock off asks first", "Native.setLock(false)===\"Confirm it's you.\" && Native.locked()")
+enter_pin()
+check("app lock turns off", "!Native.locked()")
+adb("shell", "locksettings", "clear", "--old", "1234")
 check("no script errors", "errors.length===0 || (console.log(errors.join(' | ')), false)")
 
 js("Native.backupScreen()")
