@@ -100,6 +100,11 @@ check("AI can work the phone", "const said=phoneActions([{type:'phone',command:'
 check("cancel gives up on the AI", "busy=true; ask('cancel').then(()=>!busy)")
 check("sums", "control('what is 15% of 200').includes('30') && control('12 times 8 plus 4').includes('100')")
 check("coin", "/Heads|Tails/.test(control('flip a coin'))")
+# the timer tried earlier leaves the clock app in front, so come back first
+adb("shell", "am", "force-stop", "com.google.android.deskclock")
+adb("shell", "am", "start", "-n", "com.ben.jarvis/.MainActivity")
+time.sleep(4)
+adb("logcat", "-c")
 check("alarm", "control('set an alarm for 7:30 pm')==='Alarm set for 7:30 PM.'")
 time.sleep(3)
 starts = [l for l in adb("logcat", "-d").splitlines() if "android.intent.action.SET_ALARM" in l]
