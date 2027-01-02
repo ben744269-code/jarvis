@@ -12,8 +12,9 @@ import java.util.Scanner;
 
 /** AI chat through Google's Gemini API, using the user's own key. */
 class Brain {
-    private static final String URL_TEXT =
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent";
+    private static final String MODELS = "https://generativelanguage.googleapis.com/v1beta/models/";
+    /** If Google's newest model is failing, the next one in line answers instead. */
+    private static final String[] MODEL_NAMES = {"gemini-flash-latest", "gemini-3.5-flash", "gemini-3.5-flash-lite"};
 
     static class Problem extends Exception {
         Problem(String message) { super(message); }
@@ -29,21 +30,36 @@ class Brain {
     }
 
     private static String both(String key, String prompt, String jpeg) throws Problem {
-        try {
-            return send(key, prompt, jpeg, true);
-        } catch (Refused first) {
-            // a model that does not accept the speed setting answers without it
+        long giveUp = System.currentTimeMillis() + 12000; // no new model is tried after this
+        for (int i = 0; ; i++) {
             try {
-                return send(key, prompt, jpeg, false);
+                try {
+                    return send(MODEL_NAMES[i], key, prompt, jpeg, true);
+                } catch (Refused first) {
+                    // a model that does not accept the speed setting answers without it
+                    return send(MODEL_NAMES[i], key, prompt, jpeg, false);
+                }
             } catch (Refused second) {
                 throw new Problem("Google refused that request, sir. Please check the key.");
+            } catch (Unwell sick) {
+                if (i + 1 >= MODEL_NAMES.length || System.currentTimeMillis() > giveUp) {
+                    throw new Problem("Google's AI is having trouble right now, sir. Error " + sick.code
+                            + ". Please try again in a few minutes.");
+                }
             }
         }
     }
 
     private static class Refused extends Exception { }
 
-    private static String send(String key, String prompt, String jpeg, boolean quick) throws Problem, Refused {
+    /** This model cannot answer just now; another may. */
+    private static class Unwell extends Exception {
+        final int code;
+        Unwell(int code) { this.code = code; }
+    }
+
+    private static String send(String model, String key, String prompt, String jpeg, boolean quick)
+            throws Problem, Refused, Unwell {
         if (key.isEmpty()) throw new Problem("I need an AI key for that, sir. Open Menu, then Connections.");
         try {
             JSONObject part = new JSONObject().put("text", prompt);
@@ -59,7 +75,7 @@ class Brain {
             JSONObject body = new JSONObject()
                     .put("contents", new JSONArray().put(new JSONObject().put("parts", asked)))
                     .put("generationConfig", config);
-            HttpURLConnection http = (HttpURLConnection) new URL(URL_TEXT).openConnection();
+            HttpURLConnection http = (HttpURLConnection) new URL(MODELS + model + ":generateContent").openConnection();
             http.setConnectTimeout(8000);
             http.setReadTimeout(18000);
             http.setDoOutput(true);
@@ -72,6 +88,7 @@ class Brain {
             if (code == 429) throw new Problem("The free AI limit is used up for now, sir.");
             if (code == 400) throw new Refused();
             if (code == 401 || code == 403) throw new Problem("Google refused that key, sir. Please check it.");
+            if (code == 404 || code >= 500) throw new Unwell(code);
             if (code != 200) throw new Problem("The AI service returned error " + code + ", sir.");
             try (InputStream in = http.getInputStream(); Scanner all = new Scanner(in, "UTF-8").useDelimiter("\\A")) {
                 JSONArray parts = new JSONObject(all.next()).getJSONArray("candidates").getJSONObject(0)
@@ -80,7 +97,7 @@ class Brain {
                 for (int i = 0; i < parts.length(); i++) text.append(parts.getJSONObject(i).optString("text"));
                 return text.toString();
             }
-        } catch (Problem | Refused p) {
+        } catch (Problem | Refused | Unwell p) {
             throw p;
         } catch (Exception e) {
             throw new Problem("I couldn't reach the AI, sir. Check your internet.");
